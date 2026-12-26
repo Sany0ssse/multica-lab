@@ -16,6 +16,7 @@ export function useStudio(wsId: string, issueId: string, locale: string, project
     enabled: open && Boolean(wsId && issueId),
     queryFn: ({ signal }) => api.issueStudio(wsId, issueId, locale, undefined, signal),
     refetchInterval: ({ state }) => {
+      if (["queued", "running"].includes(state.data?.interface?.status ?? "")) return 1800;
       const study = state.data?.research;
       const status = study?.flow?.status;
       const pipeline = state.data?.pipeline?.stage;

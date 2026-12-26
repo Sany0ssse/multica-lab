@@ -41,16 +41,21 @@ function copy(uk: boolean) {
     modeLabel: t("mode", "режим"),
     quickHint: t("Two approaches, one contributor each. A new reviewer checks the decision in two stages.",
       "Два підходи, по одному учаснику на кожен. Новий рецензент перевірить рішення у два етапи."),
-    fullHint: t("Six teams of three work in sequence. A new reviewer checks the decision in two stages.",
-      "Шість команд по три учасники працюють по черзі. Новий рецензент перевірить рішення у два етапи."),
+    fullHint: t("Six teams of three use 18 different investigators. Agent runs need at least 20 agents including a separate lead and reviewer.",
+      "Шість команд по троє — 18 різних дослідників. Для автоматичного запуску потрібно щонайменше 20 агентів разом з окремим автором підсумків і рецензентом."),
     brief: t("Research question", "Питання дослідження"),
     briefHint: t("What should be compared? Include constraints and success criteria.",
       "Що потрібно порівняти? Додайте обмеження та критерії успіху."),
     start: t("Start research", "Почати дослідження"),
     manual: t("Start manually. You can choose agents before the first finding.", "Почніть у ручному режимі. До першого внеску можна вибрати агентів."),
     help: t("How it works", "Як це працює"),
-    guide: t("Start each contribution in a clean conversation. Ask a team member to summarize the findings. Choose an approach or test a combination. Ask a new reviewer to check the outcome first, then the reasoning in the same conversation.",
-      "Для кожного внеску відкрийте чистий діалог. Доручіть одному з учасників підсумувати висновки. Виберіть підхід або перевірте поєднання. Новий рецензент спочатку перевіряє результат, потім обґрунтування в тому самому діалозі."),
+    guide: t("Start each contribution in a clean conversation. In full mode each investigator contributes once. A separate lead summarizes each team. Choose an approach or test a combination. A fresh reviewer checks the outcome first, then the reasoning.",
+      "Для кожного внеску відкрийте чистий діалог. У повному режимі кожен дослідник бере участь один раз. Окремий автор узагальнює висновки команд. Виберіть підхід або перевірте поєднання. Новий рецензент спочатку перевіряє результат, потім обґрунтування."),
+    fullSummary: t("Ask a separate lead to summarize this team. Name the distinct approach on the first line.",
+      "Доручіть підсумок окремому автору, який не брав участі у зборі. У першому рядку дайте підходу унікальну назву."),
+    lead: t("Synthesis lead", "Автор підсумків"),
+    legacy: t("This earlier study reused investigators. Its history stays available here. Stop any active runs, then reset to start a new study.",
+      "Цей попередній план передбачав повторну участь дослідників. Історію можна переглянути нижче. Для нового дослідження зупиніть активний запуск і скиньте план."),
     shortcut: t("Ctrl / ⌘ + Enter saves the current step.", "Ctrl / ⌘ + Enter зберігає поточний крок."),
     progress: t("Research stages", "Етапи дослідження"),
     team: t("Team", "Команда"),
@@ -348,7 +353,8 @@ function Reply({ state, stage, prompt, onDelegate, decision, onSubmit, disabled,
   const reviewing = stage === "verify" || stage === "audit";
   const revision = deciding ? decision : undefined;
   const previous = entries.at(-1);
-  const [author, setAuthor] = useState(summary ? contributors[0]?.author ?? ""
+  const full = state.mode === "full";
+  const [author, setAuthor] = useState(summary ? (full ? approaches.at(-1) : contributors[0])?.author ?? ""
     : stage === "audit" ? previous?.author ?? "" : revision?.author ?? "");
   const [text, setText] = useState(revision?.text ?? "");
   const [evidence, setEvidence] = useState(revision?.evidence ?? "");
@@ -356,7 +362,10 @@ function Reply({ state, stage, prompt, onDelegate, decision, onSubmit, disabled,
   const [verdict, setVerdict] = useState("");
   const hintId = useId();
   const entry: ResearchEntry = { kind: stage, round, author: author.trim(), text: text.trim(), evidence: evidence.trim(), choice, verdict };
-  const existing = stage === "collect" ? contributors : stage === "verify" ? entries : [];
+  const existing = stage === "verify" || (full && stage === "collect") ? entries
+    : stage === "collect" ? contributors
+    : full && summary ? entries.filter((entry) => entry.kind === "collect")
+    : full && deciding ? entries.filter((entry) => entry.kind !== "decide") : [];
   const duplicate = existing.some((item) => normalize(item.author) === normalize(author));
   const repeated = summary && approaches.some((item) => normalize(firstLine(item)) === normalize(firstLine(entry)));
   const compare = summary && round !== "A";
@@ -373,7 +382,7 @@ function Reply({ state, stage, prompt, onDelegate, decision, onSubmit, disabled,
     <ResearchForm submit={() => { if (valid) save(() => onSubmit(entry)); }}>
       <div className="space-y-1">
         <h3 className="text-title-sm font-semibold" aria-live="polite">{heading}</h3>
-        <p className="text-label text-muted-foreground">{l.instructions[stage]}</p>
+        <p className="text-label text-muted-foreground">{full && summary ? l.fullSummary : l.instructions[stage]}</p>
       </div>
       <AgentPrompt prompt={prompt} onDelegate={stage === "audit" ? undefined : onDelegate} disabled={disabled} l={l} />
       {revision && previous && <EntryBody entry={previous} l={l} />}
@@ -382,8 +391,8 @@ function Reply({ state, stage, prompt, onDelegate, decision, onSubmit, disabled,
         <div className="grid gap-3 @md:grid-cols-2">
           <div className="min-w-0 space-y-1">
             <label className={field}>
-              {reviewing ? l.reviewer : deciding ? l.decider : l.author}
-              {summary ? (
+              {reviewing ? l.reviewer : deciding ? l.decider : summary && full ? l.lead : l.author}
+              {summary && !full ? (
                 <select required value={author} onChange={(e) => setAuthor(e.target.value)}
                   className="h-8 min-w-0 rounded-lg border border-input bg-surface px-2 text-body font-normal focus-visible:outline-brand">
                   {contributors.map((item) => <option key={item.author} value={item.author}>{item.author}</option>)}
@@ -464,6 +473,9 @@ function StudyStep({ state, uk, title, prompt, busy, onStart, onSubmit, onReset,
   const latest = state.entries.at(-1);
   const { status } = state;
   const approved = status === "approved";
+  const legacy = state.mode === "full" && (state.flow?.contributor_ids.length === 3 ||
+    state.entries.some((entry, i) => entry.kind === "collect" && state.entries.some((other, j) =>
+      i !== j && normalize(entry.author) === normalize(other.author))));
   const outcome = approved ? decision : latest;
   return (
     <>
@@ -493,6 +505,7 @@ function StudyStep({ state, uk, title, prompt, busy, onStart, onSubmit, onReset,
       </div>
       <Progress state={state} mode={state.mode} l={l} />
       {automation?.panel}
+      {legacy && <p role="status" className="text-label text-muted-foreground">{l.legacy}</p>}
       {status === "approved" || status === "unresolved" ? (
         <section className="space-y-3" aria-label={l[status]}>
           <h3 className="flex items-center gap-2 text-title-sm font-semibold">
@@ -502,7 +515,7 @@ function StudyStep({ state, uk, title, prompt, busy, onStart, onSubmit, onReset,
           <p className="text-label text-muted-foreground">{approved ? l.approvedHint : l.unresolvedHint}</p>
           {outcome && <EntryBody entry={outcome} l={l} />}
         </section>
-      ) : (
+      ) : legacy ? null : (
         <div hidden={automation?.mode === "managed"}>
           <Reply {...context} state={state} stage={status} decision={decision} prompt={prompt}
             onSubmit={onSubmit} onDelegate={onDelegate} />

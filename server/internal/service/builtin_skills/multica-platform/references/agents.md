@@ -1,5 +1,9 @@
 # Agents
 
+<!-- Modified by Multica community fork contributors. -->
+
+For a managed [local model](local-models.md), use its runtime ID and keep its weight identity. Ask the owner to start it if offline.
+
 The contract for Multica's agent-creation path: what the create entry points
 accept, what the server validates and rejects, how each field is persisted, and
 which fields the daemon actually reads at claim time. This is not a

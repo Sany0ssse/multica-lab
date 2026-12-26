@@ -38,14 +38,16 @@ type Reference struct {
 	Title   string `json:"title"`
 }
 type State struct {
-	Pipeline *Delivery            `json:"pipeline,omitempty"`
-	Criteria []Criterion          `json:"criteria"`
-	Lessons  []Lesson             `json:"lessons"`
-	Research *researchbrief.State `json:"research"`
+	Interface *InterfaceCheck      `json:"interface,omitempty"`
+	Pipeline  *Delivery            `json:"pipeline,omitempty"`
+	Criteria  []Criterion          `json:"criteria"`
+	Lessons   []Lesson             `json:"lessons"`
+	Research  *researchbrief.State `json:"research"`
 }
 type View struct {
-	CanManageLessons bool `json:"can_manage_lessons"`
-	project          pgtype.UUID
+	InterfaceAvailable bool `json:"interface_available"`
+	CanManageLessons   bool `json:"can_manage_lessons"`
+	project            pgtype.UUID
 	State
 	Version int64            `json:"version"`
 	Scope   string           `json:"scope"`
@@ -81,6 +83,8 @@ func (v *View) apply(c Command) error {
 	c.Text = strings.TrimSpace(c.Text)
 	c.Evidence = strings.TrimSpace(c.Evidence)
 	switch c.Action {
+	case "interface_run", "interface_disable", "interface_cancel":
+		return v.interfaceAction(c)
 	case "add":
 		if len(v.Criteria) >= 32 || !check(c.Text, 500) {
 			return errors.New("use up to 32 criteria of 1–500 characters")

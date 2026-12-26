@@ -1,3 +1,5 @@
+// Modified by Multica community fork contributors.
+
 // Package agent provides a unified interface for executing prompts via
 // coding agents (Claude Code, CodeBuddy, Codex, Copilot, OpenCode, DevEco Code,
 // OpenClaw, Hermes, Pi, Oh-My-Pi, Cursor, Kimi, Reasonix, Kiro, Antigravity, Qoder,
@@ -13,6 +15,8 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/localmodel"
 )
 
 // Backend is the unified interface for executing prompts via coding agents.
@@ -453,6 +457,9 @@ type Result struct {
 
 // Config configures a Backend instance.
 type Config struct {
+	// LocalModel is provided only for a server-owned worker.
+	LocalModel     *localmodel.Binding
+	LocalStudyTurn bool
 	ExecutablePath string            // path to CLI binary (claude, codebuddy, codex, copilot, opencode, codearts, openclaw, hermes, pi, cursor, kimi, reasonix, dsh, kiro-cli, agy, qodercli, qoderclicn, traecli, grok, qwen, qwenpaw, mcode, muse, dim, zeroclaw)
 	CLIVersion     string            // detected version paired with ExecutablePath; vendor-specific usage semantics also require BuiltinRuntime
 	Env            map[string]string // extra environment variables
@@ -606,6 +613,11 @@ func New(agentType string, cfg Config) (Backend, error) {
 	cfg.LaunchPrefix = filterLaunchPrefix(cfg.LaunchPrefix, agentType, cfg.Logger)
 
 	switch agentType {
+	case "local":
+		if cfg.LocalModel == nil {
+			return nil, fmt.Errorf("local models require an application-owned runtime")
+		}
+		return &localBackend{cfg: cfg}, nil
 	case "claude":
 		return &claudeBackend{cfg: cfg}, nil
 	case "codebuddy":

@@ -1,3 +1,5 @@
+// Modified by Multica community fork contributors.
+
 package handler
 
 import (
@@ -229,6 +231,7 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	LocalModels            LocalModelService
 	InboxReads             *inboxread.Guard
 	InboxTrimmer           *inbox.Trimmer // nil leaves inboxes untrimmed
 	Queries                *db.Queries

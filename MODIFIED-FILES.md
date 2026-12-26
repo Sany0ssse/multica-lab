@@ -1,14 +1,23 @@
 # Changes to Multica
 
-Modified by Multica community fork contributors. This source snapshot is built on [Multica](https://github.com/multica-ai/multica) at [1ff0390](https://github.com/multica-ai/multica/tree/1ff039024ad084dfeeccc0f2b68bd0fefef704e9). It includes changes to task workflows, review, research, deployment, tests, documentation and tooling. See [README](README.md), [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Modified by Multica community fork contributors. This source snapshot is built on [Multica](https://github.com/multica-ai/multica) at [1ff0390](https://github.com/multica-ai/multica/tree/1ff039024ad084dfeeccc0f2b68bd0fefef704e9). It includes changes to task workflows, review, research, browser checks, team reports, local models, deployment, tests, documentation and tooling. See [README](README.md), [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-These notices cover the initial snapshot relative to that upstream revision. Paths are relative to the repository root. Line-ending differences are ignored.
+These notices cover this snapshot relative to that upstream revision. Paths are relative to the repository root. Line-ending differences are ignored.
 
 ## Modified data and checksum files
 
 Each file here was modified by Multica community fork contributors. This notice accompanies each file whose format has no portable comment syntax.
 
 - <code>packages/core/package.json</code>
+- <code>packages/views/locales/en/runtimes.json</code>
+- <code>packages/views/locales/es/runtimes.json</code>
+- <code>packages/views/locales/fr/runtimes.json</code>
+- <code>packages/views/locales/ja/runtimes.json</code>
+- <code>packages/views/locales/ko/runtimes.json</code>
+- <code>packages/views/locales/pt-BR/runtimes.json</code>
+- <code>packages/views/locales/ru/runtimes.json</code>
+- <code>packages/views/locales/zh-Hans/runtimes.json</code>
+- <code>packages/views/locales/zh-Hant/runtimes.json</code>
 
 ## Other modified files
 
@@ -56,12 +65,16 @@ Each file here was modified by Multica community fork contributors. This notice 
 - <code>packages/core/api/client.ts</code>
 - <code>packages/core/runtimes/commands.test.ts</code>
 - <code>packages/core/runtimes/commands.ts</code>
+- <code>packages/core/runtimes/index.ts</code>
 - <code>packages/views/common/cli-install-command.test.tsx</code>
 - <code>packages/views/common/cli-install-command.tsx</code>
+- <code>packages/views/dashboard/components/dashboard-page.tsx</code>
 - <code>packages/views/issues/components/issue-detail.tsx</code>
 - <code>packages/views/onboarding/steps/cli-install-instructions.test.tsx</code>
 - <code>packages/views/runtimes/components/connect-remote-dialog.test.tsx</code>
 - <code>packages/views/runtimes/components/connect-remote-dialog.tsx</code>
+- <code>packages/views/runtimes/components/runtimes-page.test.tsx</code>
+- <code>packages/views/runtimes/components/runtimes-page.tsx</code>
 - <code>packages/views/runtimes/components/update-section.test.tsx</code>
 - <code>packages/views/runtimes/components/update-section.tsx</code>
 - <code>scripts/install.ps1</code>
@@ -77,8 +90,19 @@ Each file here was modified by Multica community fork contributors. This notice 
 - <code>server/cmd/server/router.go</code>
 - <code>server/internal/cli/update.go</code>
 - <code>server/internal/cli/update_source_test.go</code>
+- <code>server/internal/daemon/client.go</code>
+- <code>server/internal/daemon/config.go</code>
+- <code>server/internal/daemon/daemon.go</code>
+- <code>server/internal/daemon/prompt.go</code>
+- <code>server/internal/daemon/types.go</code>
+- <code>server/internal/handler/agent.go</code>
 - <code>server/internal/handler/daemon.go</code>
+- <code>server/internal/handler/handler.go</code>
 - <code>server/internal/handler/issue.go</code>
+- <code>server/internal/service/builtin_skills/multica-platform/SKILL.md</code>
+- <code>server/internal/service/builtin_skills/multica-platform/references/agents.md</code>
+- <code>server/internal/service/builtin_skills/multica-platform/references/runtimes.md</code>
+- <code>server/pkg/agent/agent.go</code>
 
 ## Added files
 
@@ -93,28 +117,87 @@ Each file here was modified by Multica community fork contributors. This notice 
 - <code>.github/workflows/ui-performance.yml.disabled</code>
 - <code>MODIFIED-FILES.md</code>
 - <code>apps/desktop/src/main/cli-bootstrap.test.ts</code>
+- <code>docs/assets/preview/browser.png</code>
+- <code>docs/assets/preview/member.png</code>
+- <code>docs/assets/preview/models-settings.png</code>
+- <code>docs/assets/preview/models.png</code>
+- <code>docs/assets/preview/research.png</code>
+- <code>docs/assets/preview/team.png</code>
+- <code>docs/browser-checks.md</code>
+- <code>docs/issue-research.md</code>
 - <code>docs/issue-review.uk.md</code>
+- <code>docs/local-models.md</code>
+- <code>docs/team-insights.md</code>
+- <code>e2e/browser-review.spec.ts</code>
 - <code>e2e/issue-workflows.spec.ts</code>
+- <code>e2e/local-models.spec.ts</code>
+- <code>packages/core/api/local-model-client.test.ts</code>
+- <code>packages/core/api/local-model-schemas.test.ts</code>
+- <code>packages/core/api/local-model-schemas.ts</code>
 - <code>packages/core/constants/release.ts</code>
 - <code>packages/core/issue-pipeline/index.ts</code>
+- <code>packages/core/issue-pipeline/interface.ts</code>
 - <code>packages/core/issue-pipeline/studio.test.ts</code>
 - <code>packages/core/issue-pipeline/studio.ts</code>
 - <code>packages/core/issue-pipeline/use-studio.ts</code>
+- <code>packages/core/runtimes/local-models.ts</code>
+- <code>packages/core/team-insights/index.test.ts</code>
+- <code>packages/core/team-insights/index.ts</code>
+- <code>packages/views/issues/components/interface-results.test.tsx</code>
+- <code>packages/views/issues/components/interface-results.tsx</code>
 - <code>packages/views/issues/components/issue-studio.test.tsx</code>
 - <code>packages/views/issues/components/issue-studio.tsx</code>
 - <code>packages/views/issues/components/pipeline-panel.tsx</code>
+- <code>packages/views/issues/components/research-flow.test.tsx</code>
 - <code>packages/views/issues/components/research-flow.tsx</code>
+- <code>packages/views/issues/components/research-roster.tsx</code>
 - <code>packages/views/issues/components/research-studio.test.tsx</code>
 - <code>packages/views/issues/components/research-studio.tsx</code>
+- <code>packages/views/issues/components/studio-agents-select.tsx</code>
 - <code>packages/views/issues/components/studio-agents.tsx</code>
+- <code>packages/views/runtimes/components/local-models-panel.test.tsx</code>
+- <code>packages/views/runtimes/components/local-models-panel.tsx</code>
+- <code>packages/views/team-insights/analytics-charts.tsx</code>
+- <code>packages/views/team-insights/comparison.tsx</code>
+- <code>packages/views/team-insights/report.tsx</code>
+- <code>packages/views/team-insights/team-insights.test.tsx</code>
+- <code>packages/views/team-insights/team-insights.tsx</code>
+- <code>scripts/check-interface.mjs</code>
+- <code>scripts/check-interface.test.mjs</code>
 - <code>scripts/local-check.mjs</code>
 - <code>scripts/local-check.test.mjs</code>
+- <code>server/cmd/multica/cmd_local_model.go</code>
+- <code>server/cmd/multica/cmd_local_model_test.go</code>
+- <code>server/cmd/server/local_model_integration_test.go</code>
+- <code>server/internal/cli/local_model.go</code>
+- <code>server/internal/daemon/local_model.go</code>
+- <code>server/internal/daemon/local_model_test.go</code>
+- <code>server/internal/daemon/study_turn_test.go</code>
+- <code>server/internal/handler/interface_check.go</code>
+- <code>server/internal/handler/interface_check_test.go</code>
 - <code>server/internal/handler/issue_delivery.go</code>
 - <code>server/internal/handler/issue_delivery_test.go</code>
 - <code>server/internal/handler/issue_studio.go</code>
+- <code>server/internal/handler/local_model.go</code>
+- <code>server/internal/handler/local_model_test.go</code>
 - <code>server/internal/handler/study_flow.go</code>
 - <code>server/internal/handler/study_flow_queue.go</code>
 - <code>server/internal/handler/study_flow_test.go</code>
+- <code>server/internal/handler/team_insights.go</code>
+- <code>server/internal/localmodel/check.go</code>
+- <code>server/internal/localmodel/check_test.go</code>
+- <code>server/internal/localmodel/conversation.go</code>
+- <code>server/internal/localmodel/conversation_test.go</code>
+- <code>server/internal/localmodel/engine.go</code>
+- <code>server/internal/localmodel/manager.go</code>
+- <code>server/internal/localmodel/manager_test.go</code>
+- <code>server/internal/localmodel/real_test.go</code>
+- <code>server/internal/localmodel/sessions.go</code>
+- <code>server/internal/localmodel/sessions_test.go</code>
+- <code>server/internal/localmodel/upload.go</code>
+- <code>server/internal/localmodel/upload_test.go</code>
+- <code>server/internal/managedlocal/local_models.go</code>
+- <code>server/internal/managedlocal/local_models_test.go</code>
 - <code>server/internal/qualityci/gate.go</code>
 - <code>server/internal/qualityci/read.go</code>
 - <code>server/internal/qualityci/read_test.go</code>
@@ -123,8 +206,10 @@ Each file here was modified by Multica community fork contributors. This notice 
 - <code>server/internal/researchbrief/prompt.go</code>
 - <code>server/internal/researchbrief/state.go</code>
 - <code>server/internal/researchbrief/state_test.go</code>
+- <code>server/internal/service/builtin_skills/multica-platform/references/local-models.md</code>
 - <code>server/internal/service/studio_task.go</code>
 - <code>server/internal/studio/delivery.go</code>
+- <code>server/internal/studio/interface.go</code>
 - <code>server/internal/studio/library.go</code>
 - <code>server/internal/studio/ready.go</code>
 - <code>server/internal/studio/review.go</code>
@@ -132,6 +217,10 @@ Each file here was modified by Multica community fork contributors. This notice 
 - <code>server/internal/studyflow/answer.go</code>
 - <code>server/internal/studyflow/flow.go</code>
 - <code>server/internal/studyflow/flow_test.go</code>
+- <code>server/internal/teaminsights/read.go</code>
+- <code>server/internal/teaminsights/read_test.go</code>
+- <code>server/internal/teaminsights/window.go</code>
+- <code>server/internal/teaminsights/window_test.go</code>
 - <code>server/migrations/1058_issue_studio.down.sql</code>
 - <code>server/migrations/1058_issue_studio.up.sql</code>
 - <code>server/migrations/1059_issue_studio_identity.down.sql</code>
@@ -144,6 +233,12 @@ Each file here was modified by Multica community fork contributors. This notice 
 - <code>server/migrations/1062_issue_studio_active_studies.up.sql</code>
 - <code>server/migrations/1063_studio_project_boundary.down.sql</code>
 - <code>server/migrations/1063_studio_project_boundary.up.sql</code>
+- <code>server/migrations/1076_interface_checks.down.sql</code>
+- <code>server/migrations/1076_interface_checks.up.sql</code>
+- <code>server/pkg/agent/local.go</code>
+- <code>server/pkg/agent/local_platform.go</code>
+- <code>server/pkg/agent/local_platform_test.go</code>
+- <code>server/pkg/agent/local_test.go</code>
 
 ## Upstream workflow templates stored with a .disabled suffix
 

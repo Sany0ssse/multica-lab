@@ -2900,6 +2900,21 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 			// Agents
 			r.Get("/api/agent-avatars/suggestion", h.SuggestAgentAvatar)
+			r.Route("/api/local-models", func(r chi.Router) {
+				r.Use(handler.RequireHumanActor)
+				r.Get("/", h.ListLocalModels)
+				r.Post("/engine", h.InstallLocalEngine)
+				r.Post("/import", h.ImportLocalModel)
+				r.Post("/uploads", h.BeginLocalModelUpload)
+				r.Put("/uploads/{uploadId}", h.AppendLocalModelUpload)
+				r.Post("/uploads/{uploadId}/finish", h.FinishLocalModelUpload)
+				r.Delete("/uploads/{uploadId}", h.CancelLocalModelUpload)
+				r.Put("/{modelId}", h.UpdateLocalModel)
+				r.Post("/{modelId}/start", h.StartLocalModel)
+				r.Post("/{modelId}/stop", h.StopLocalModel)
+				r.Post("/{modelId}/check-tools", h.CheckLocalModelTools)
+			})
+
 			r.Route("/api/agents", func(r chi.Router) {
 				r.Get("/", h.ListAgents)
 				r.Post("/", h.CreateAgent)
@@ -2989,6 +3004,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// "/{slug}/dashboard" page. Optional ?project_id filter scopes
 			// the rollup to a single project.
 			r.Route("/api/dashboard", func(r chi.Router) {
+				r.With(handler.RequireHumanActor).Get("/team", h.GetTeamInsights)
 				r.Get("/usage/daily", h.GetDashboardUsageDaily)
 				r.Get("/usage/by-agent", h.GetDashboardUsageByAgent)
 				r.Get("/usage/by-squad", h.GetDashboardUsageBySquad)

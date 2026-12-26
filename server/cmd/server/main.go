@@ -31,6 +31,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/integrations/wecom"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/maintenance"
+	"github.com/multica-ai/multica/server/internal/managedlocal"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/processhardening"
 	"github.com/multica-ai/multica/server/internal/profiling"
@@ -832,6 +833,15 @@ func main() {
 	// the scheduler's Run goroutine starts so the field write is race-free.
 	heartbeatScheduler.RecoveryNotifier = h
 
+	if localRoot := strings.TrimSpace(os.Getenv("MULTICA_LOCAL_MODELS_ROOT")); localRoot != "" {
+		models, err := managedlocal.NewLocalModels(localRoot, "http://127.0.0.1:"+port, os.Getenv("MULTICA_LOCAL_CLI_PATH"), version, pool)
+		if err != nil {
+			slog.Error("local models initialization failed", "error", err)
+			os.Exit(1)
+		}
+		h.LocalModels = models
+	}
+
 	srv := newMainHTTPServer(net.JoinHostPort(strings.TrimSpace(os.Getenv("MULTICA_BIND_HOST")), port), r)
 	collabCallbackServer := newCollabCallbackServer(h, os.Getenv("COLLAB_CALLBACK_ADDR"))
 	profilingServer := profiling.NewServer()
@@ -895,6 +905,7 @@ func main() {
 	}
 	go heartbeatScheduler.Run(sweepCtx)
 	go h.RunStudyFlows(sweepCtx)
+	go h.RunInterfaceChecks(sweepCtx)
 	go h.RunIssueDelivery(sweepCtx)
 	go runAutopilotFailureMonitor(autopilotCtx, queries, bus, envFailureMonitorConfig())
 	if autopilotSvc.QuotaEnabled() {
@@ -1106,6 +1117,9 @@ func main() {
 		}
 	}()
 
+	if h.LocalModels != nil {
+		h.LocalModels.Restore()
+	}
 	sig := <-quit
 	holdBeforeShutdown(sig, quit, shutdownHoldDuration)
 	// Restore the default behavior so another signal during graceful shutdown
@@ -1113,6 +1127,9 @@ func main() {
 	signal.Stop(quit)
 
 	slog.Info("shutting down server")
+	if h.LocalModels != nil {
+		h.LocalModels.Close()
+	}
 
 	// The order below is the contract, and shutdown.go is where it is stated
 	// and pinned. The one that is not self-evident: the WeCom dispatcher must

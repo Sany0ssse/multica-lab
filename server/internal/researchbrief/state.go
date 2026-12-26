@@ -28,6 +28,7 @@ type Flow struct {
 	Status             string   `json:"status"`
 	OperatorID         string   `json:"operator_id"`
 	ContributorIDs     []string `json:"contributor_ids"`
+	SynthesisAgentID   string   `json:"synthesis_agent_id,omitempty"`
 	ReviewerID         string   `json:"reviewer_id"`
 	FallbackReviewerID string   `json:"fallback_reviewer_id,omitempty"`
 	DecisionAgentID    string   `json:"decision_agent_id,omitempty"`
@@ -102,6 +103,11 @@ func (s State) contributors() int {
 // Replay the bounded history to protect the stage gates after a JSON round trip.
 // This also gives Submit a detached copy, including the backing array.
 func (s State) replay() (State, error) {
+	// Older automatic studies reused the same three agents in every round.
+	// Keep the journal readable, but never reinterpret it as an isolated plan.
+	if s.LegacyFlow() {
+		return State{}, errors.New("this older research plan is read-only. Start a new study with 18 investigators")
+	}
 	current, err := New(s.Mode, s.Brief)
 	if err != nil {
 		return State{}, err
@@ -119,6 +125,10 @@ func (s State) replay() (State, error) {
 	}
 	current.Flow = s.Flow
 	return current, nil
+}
+
+func (s State) LegacyFlow() bool {
+	return s.Mode == "full" && s.Flow != nil && len(s.Flow.ContributorIDs) == 3
 }
 
 // Submit advances exactly one step or leaves the entire state unchanged.
@@ -161,6 +171,16 @@ func (s *State) appendEntry(e Entry) error {
 	}
 	if e.Kind != "verify" && e.Kind != "audit" && e.Verdict != "" {
 		return errors.New("only a review can specify a verdict")
+	}
+	if s.Mode == "full" {
+		for _, prior := range s.Entries {
+			// A lead can synthesize several rounds and a decision-maker may
+			// address corrections. Investigators cannot take a second role.
+			if same(prior.Author, e.Author) && (e.Kind == "collect" || prior.Kind == "collect" ||
+				(e.Kind == "decide" && prior.Kind != "decide")) {
+				return errors.New("use a new investigator for each contribution and separate authors for synthesis, decision and review")
+			}
+		}
 	}
 	switch e.Kind {
 	case "collect":
@@ -233,7 +253,7 @@ func (s State) checkSynthesis(e Entry) error {
 			return errors.New("name a different mechanism on the first line of the synthesis")
 		}
 	}
-	if !contributed {
+	if s.Mode == "quick" && !contributed {
 		return errors.New("the synthesis lead must be a contributor to this approach")
 	}
 	if e.Round != "A" {

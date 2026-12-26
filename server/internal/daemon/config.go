@@ -1,3 +1,4 @@
+// Modified by Multica community fork contributors.
 package daemon
 
 import (
@@ -17,6 +18,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
+	"github.com/multica-ai/multica/server/internal/localmodel"
 	"github.com/multica-ai/multica/server/pkg/agent"
 )
 
@@ -141,6 +143,8 @@ var DefaultGCArtifactPatterns = []string{
 
 // Config holds all daemon configuration.
 type Config struct {
+	ManagedLocal                   *localmodel.Binding
+	ManagedLocalCLI                string
 	ServerBaseURL                  string
 	DaemonID                       string
 	LegacyDaemonIDs                []string // historical daemon_ids this machine may have registered under; reported at register time so the server can merge old runtime rows

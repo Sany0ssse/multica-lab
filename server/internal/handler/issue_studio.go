@@ -16,7 +16,7 @@ import (
 )
 
 func (h *Handler) studioHumanIssue(w http.ResponseWriter, r *http.Request, _ bool) (*db.Issue, bool) {
-	if isTaskTokenRequest(r) || r.Header.Get("X-Agent-ID") != "" || r.Header.Get("X-Task-ID") != "" {
+	if isMachineCredentialActor(r) || r.Header.Get("X-Agent-ID") != "" || r.Header.Get("X-Task-ID") != "" {
 		writeError(w, 403, "a human member is required")
 		return nil, false
 	}
@@ -56,6 +56,10 @@ func (h *Handler) IssueStudio(w http.ResponseWriter, r *http.Request) {
 	}
 	if command != nil {
 		command.OperatorID = requestUserID(r)
+		if command.Action == "interface_run" && !interfaceAvailable(issue.WorkspaceID, issue.ID) {
+			writeError(w, 400, "no browser plan configured for this issue")
+			return
+		}
 	}
 	ctx := r.Context()
 	tx, err := h.TxStarter.Begin(ctx)
@@ -133,6 +137,7 @@ func (h *Handler) IssueStudio(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
 		view.CanManageLessons = manage
+		view.InterfaceAvailable = interfaceAvailable(issue.WorkspaceID, issue.ID)
 		writeJSON(w, 200, view)
 	}
 }

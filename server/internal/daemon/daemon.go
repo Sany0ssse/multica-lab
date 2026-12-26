@@ -1,3 +1,4 @@
+// Modified by Multica community fork contributors.
 package daemon
 
 import (
@@ -995,6 +996,7 @@ func New(cfg Config, logger *slog.Logger) *Daemon {
 	cacheRoot := filepath.Join(cfg.WorkspacesRoot, ".repos")
 	skillCacheRoot := filepath.Join(cfg.WorkspacesRoot, ".skill-cache", "v1")
 	client := NewClient(cfg.ServerBaseURL)
+	client.managedLocal = cfg.ManagedLocal != nil
 	// Tag every daemon HTTP request with the daemon's CLI version so the
 	// server can split logs/metrics by client version (parallel to the CLI).
 	client.SetVersion(cfg.CLIVersion)
@@ -1566,6 +1568,14 @@ const reregisterFailureBackoff = 60 * time.Second
 // torn down the moment we prune the dead UUID, and if we forwarded that ctx
 // the in-flight register would self-cancel mid-flight.
 func (d *Daemon) handleRuntimeGone(runtimeID string) {
+	if d.cfg.ManagedLocal != nil {
+		// A deleted managed runtime must not trigger provider discovery or recreation.
+		d.logger.Warn("managed local runtime was removed", "runtime_id", runtimeID)
+		if d.cancelFunc != nil {
+			d.cancelFunc()
+		}
+		return
+	}
 	if runtimeID == "" {
 		return
 	}
@@ -5472,7 +5482,7 @@ func (d *Daemon) handleHeartbeatActions(ctx context.Context, runtimeID string, r
 			"local_skill_import", resp.PendingLocalSkillImport != nil,
 		)
 	}
-	if resp.PendingRestart != nil {
+	if resp.PendingRestart != nil && d.cfg.ManagedLocal == nil {
 		go d.handleRestart(runtimeID, *resp.PendingRestart)
 	}
 	if resp.PendingUpdate != nil {
@@ -5482,6 +5492,10 @@ func (d *Daemon) handleHeartbeatActions(ctx context.Context, runtimeID string, r
 		if rt := d.findRuntime(runtimeID); rt != nil {
 			go d.handleModelList(ctx, *rt, resp.PendingModelList.ID)
 		}
+	}
+	if d.cfg.ManagedLocal != nil {
+		// Local CLI skills on the API host are never a source of runtime tools.
+		return
 	}
 	if resp.PendingLocalSkills != nil {
 		if rt := d.findRuntime(runtimeID); rt != nil {
@@ -5628,6 +5642,9 @@ func (d *Daemon) handlePendingWorkHint(runtimeID, kind string) {
 // and keep manual entry (MUL-6606). Both outcomes leave the creatable dropdown
 // usable; only the second one tells the user why it is empty.
 func (d *Daemon) handleModelList(ctx context.Context, rt Runtime, requestID string) {
+	if d.localModelCatalog(ctx, rt, requestID) {
+		return
+	}
 	d.logger.Info("model list requested", "runtime_id", rt.ID, "request_id", requestID, "provider", rt.Provider)
 
 	// Discovery must enumerate the binary this runtime will actually execute,
@@ -5934,6 +5951,10 @@ func (d *Daemon) reportRuntimeResultWithRetry(ctx context.Context, kind, runtime
 
 // handleUpdate performs the CLI update when triggered by the server via heartbeat.
 func (d *Daemon) handleUpdate(ctx context.Context, runtimeID string, update *PendingUpdate) {
+	if d.cfg.ManagedLocal != nil {
+		d.reportUpdateResult(ctx, runtimeID, update.ID, map[string]any{"status": "failed", "error": "Update this managed local runtime by updating the Multica application."})
+		return
+	}
 	// Desktop-managed daemons share their CLI binary with the Electron app,
 	// which is responsible for shipping and replacing it. Letting the daemon
 	// self-update would just get overwritten on the next Desktop launch and
@@ -7328,7 +7349,13 @@ func (d *Daemon) acquireLocalDirectoryLockIfNeeded(ctx context.Context, task Tas
 	if len(task.ProjectResources) == 0 || d.cfg.DaemonID == "" {
 		return nil, false
 	}
-	assignment, err := localDirectoryAssignmentForTask(task, d.cfg.DaemonID)
+	var assignment *localDirectoryAssignment
+	var err error
+	if d.cfg.ManagedLocal != nil {
+		err = managedLocalDirectoryPolicy(task)
+	} else {
+		assignment, err = localDirectoryAssignmentForTask(task, d.cfg.DaemonID)
+	}
 	if err != nil {
 		taskLog.Error("local_directory: resolve resource failed", "error", err)
 		if failErr := d.reportTerminalTask(ctx, terminalTaskReport{
@@ -8116,7 +8143,7 @@ func gateResumeToReachableSession(task *Task, taskCtx *execenv.TaskContextForEnv
 	var reachable bool
 	if providerUsesPiSessionFile(provider) {
 		reachable = piSessionResumable(task.PriorSessionID, refusesMissingSessionCwd)
-	} else if provider == "hermes" {
+	} else if provider == "hermes" || provider == "local" {
 		reachable = sessionHomeReachable
 	} else if provider == "antigravity" {
 		// Session metadata is global, but tools keep the original workspace.
@@ -9507,6 +9534,22 @@ func qualifyTaskModel(
 	return qualified
 }
 
+// A study is a fresh, single-input turn. Reconstruct rather than inheriting an
+// agent or workspace profile. New optional Task fields stay excluded by default.
+func isolateStudyTurn(t Task) (Task, error) {
+	if t.Agent == nil || t.AgentID != t.Agent.ID || t.ChatSessionID == "" || strings.TrimSpace(t.ChatMessage) == "" ||
+		t.IssueID != "" || t.DocID != "" || t.AutopilotRunID != "" || t.QuickCreatePrompt != "" {
+		return Task{}, errors.New("invalid research turn")
+	}
+	return Task{
+		StudyTurn: true, ID: t.ID, AgentID: t.AgentID, WorkspaceID: t.WorkspaceID, RuntimeID: t.RuntimeID,
+		StartClaimSupported: t.StartClaimSupported, DispatchedAt: t.DispatchedAt, AuthToken: t.AuthToken,
+		ChatSessionID: t.ChatSessionID, ChatMessage: t.ChatMessage, ThreadName: "Research",
+		LeaderRoleResolved: true,
+		Agent:              &AgentData{ID: t.AgentID, Name: "Research", Model: t.Agent.Model, ThinkingLevel: t.Agent.ThinkingLevel, ServiceTier: t.Agent.ServiceTier},
+	}, nil
+}
+
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)
@@ -9517,6 +9560,23 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if err := validateTaskIdentity(task); err != nil {
 		return TaskResult{}, err
 	}
+	if task.StudyTurn {
+		isolated, err := isolateStudyTurn(task)
+		if err != nil {
+			return TaskResult{}, err
+		}
+		task = isolated
+	}
+	isolatedTools := task.StudyTurn || d.cfg.ManagedLocal != nil
+	if d.cfg.ManagedLocal != nil {
+		if err := managedLocalDirectoryPolicy(task); err != nil {
+			return TaskResult{}, err
+		}
+		// Local conversations are scoped by agent in the model store. They do
+		// not require re-opening a filesystem path from a previous task.
+		task.PriorWorkDir = ""
+	}
+	inheritHooks := d.cfg.CodexInheritUserHooks && !isolatedTools
 
 	// Refuse to spawn an agent without a workspace. An empty workspace_id
 	// here would make MULTICA_WORKSPACE_ID empty in the agent env, and the
@@ -9552,6 +9612,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	defer d.clearTaskRepoRefs(task.WorkspaceID, task.ID)
 
 	entry, ok := d.agents()[provider]
+	if binding := d.cfg.ManagedLocal; binding != nil {
+		if !ok || provider != "local" || task.WorkspaceID != binding.WorkspaceID ||
+			task.RuntimeOwnerID != "" && task.RuntimeOwnerID != binding.OwnerID {
+			return TaskResult{}, errors.New("task does not belong to this managed local runtime")
+		}
+	}
 	// A custom runtime profile (MUL-3284) overrides the executable path: the
 	// runtime identity is the provider (so ResolveBackend applies its descriptor),
 	// but the actual binary on PATH is the profile's
@@ -9583,7 +9649,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			"task_id", task.ID, "runtime_id", task.RuntimeID,
 			"provider", provider, "command_path", customSpec.path,
 			"fixed_args", len(profileFixedArgs))
-	} else if ok {
+	} else if ok && provider != "local" {
 		// Built-in provider: self-heal a pinned executable path that an in-place
 		// upgrade deleted (MUL-4486). Only reached when no custom profile owns
 		// the launch, so a custom runtime's path is never second-guessed and a
@@ -9607,7 +9673,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		mcpProbeEnv = sanitizeAgentEnv(task.Agent.CustomEnv)
 		mcpProbeArgs = task.Agent.CustomArgs
 	}
-	loadsManagedMcp := agent.LoadsManagedMcp(provider, agent.Config{
+	loadsManagedMcp := !isolatedTools && agent.LoadsManagedMcp(provider, agent.Config{
 		ExecutablePath: entry.Path,
 		LaunchPrefix:   profileFixedArgs,
 		CLIVersion:     resolvedVersion,
@@ -9624,7 +9690,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	}()
 
 	isQuickCreate := task.QuickCreatePrompt != "" && task.IssueID == "" && task.ChatSessionID == "" && task.DocID == ""
-	if !isQuickCreate {
+	if !isQuickCreate && !task.StudyTurn {
 		if err := d.ensureTaskSkillBundles(prepareCtx, &task); err != nil {
 			return TaskResult{}, err
 		}
@@ -9635,7 +9701,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	var skills []SkillData
 	var instructions string
 	agentName = task.Agent.Name
-	if !isQuickCreate {
+	if !isQuickCreate && !task.StudyTurn {
 		skills = task.Agent.Skills
 		instructions = task.Agent.Instructions
 	}
@@ -9689,7 +9755,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		HasProjectWorkflow:            taskHasProjectWorkflow(task),
 		ProjectWorkflowStatusMap:      taskHasProjectWorkflow(task) && task.ProjectWorkflow.StatusMap,
 	}
-	if !isQuickCreate {
+	if !isQuickCreate && !task.StudyTurn {
 		taskCtx.Repos = convertReposForEnv(task.Repos)
 		taskCtx.ProjectID = task.ProjectID
 		taskCtx.ProjectTitle = task.ProjectTitle
@@ -9827,12 +9893,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	var activeMCPSlotToken string
 	var buildSessionMCPConfig func(proxyAddr, slotToken string) (json.RawMessage, map[string]sessionMCPRoute, error)
 	usesDeferredSessionMCP := provider == "claude" || provider == "codex"
-	if isQuickCreate {
+	if isQuickCreate || isolatedTools {
 		// Pin an explicitly empty managed MCP set for runtimes with strict
 		// empty-set isolation so personal MCP servers (e.g. ~/.codex/config.toml,
 		// -c mcp_servers.* overrides, ~/.claude.json) never leak into
 		// quick-create runs (MUL-11485).
-		if provider == "codex" || provider == "claude" {
+		if isolatedTools || provider == "codex" || provider == "claude" {
 			effectiveMcpConfig = json.RawMessage(`{"mcpServers":{}}`)
 		}
 	} else {
@@ -10032,7 +10098,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		// no longer travels via ExtraArgs: it is a launch prefix now, so it is
 		// still on codex's argv, and a `-c windows.sandbox=...` written there
 		// must still be visible to the sandbox decision.
-		extraArgs := append(append([]string{}, profileFixedArgs...), defaultArgsForProvider(d.cfg, provider)...)
+		extraArgs := append([]string{}, profileFixedArgs...)
+		if !task.StudyTurn {
+			extraArgs = append(extraArgs, defaultArgsForProvider(d.cfg, provider)...)
+		}
 		codexSandboxArgs = agent.NormalizeCodexLaunchArgs(extraArgs, agentCustomArgs, effectiveMcpConfig, d.logger)
 	}
 	// Hermes: resolve the overlay source home through one resolver contract —
@@ -10169,7 +10238,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 				WorkDir:               priorWorkDir,
 				Provider:              provider,
 				CodexVersion:          codexVersion,
-				CodexInheritUserHooks: d.cfg.CodexInheritUserHooks,
+				CodexInheritUserHooks: inheritHooks,
 				ResumeSessionID:       task.PriorSessionID,
 				OpenclawBin:           openclawBin,
 				McpConfig:             effectiveMcpConfig,
@@ -10225,7 +10294,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			EnvRootPreclaimed:     true,
 			Provider:              provider,
 			CodexVersion:          codexVersion,
-			CodexInheritUserHooks: d.cfg.CodexInheritUserHooks,
+			CodexInheritUserHooks: inheritHooks,
 			OpenclawBin:           openclawBin,
 			McpConfig:             effectiveMcpConfig,
 			CodexMcpAuthHome:      codexMcpAuthHome,
@@ -10617,7 +10686,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		taskCapabilities = append(taskCapabilities, protocol.DaemonCapabilityMuseAppProcessCleanupV1)
 	}
 	var supplementHookCommand []string
-	supplementSupported := agent.SupportsTaskSupplement(provider, resolvedVersion) && (task.IssueID != "" || task.ChatSessionID != "")
+	supplementSupported := !task.StudyTurn && agent.SupportsTaskSupplement(provider, resolvedVersion) && (task.IssueID != "" || task.ChatSessionID != "")
 	if supplementSupported {
 		switch provider {
 		case "hermes":
@@ -10724,13 +10793,17 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 
 	// Build the runtime brief and inject it into the provider-specific
 	// instruction file when supported.
-	runtimeBrief, err := execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx)
-	runtimeBriefWritten := err == nil
-	if err != nil {
+	var runtimeBrief string
+	var briefErr error
+	if !task.StudyTurn {
+		runtimeBrief, briefErr = execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx)
+	}
+	runtimeBriefWritten := !task.StudyTurn && briefErr == nil
+	if briefErr != nil {
 		if execenv.RuntimeBriefInRuleFiles(provider) {
-			return TaskResult{}, fmt.Errorf("write runtime brief rule files: %w", err)
+			return TaskResult{}, fmt.Errorf("write runtime brief rule files: %w", briefErr)
 		}
-		d.logger.Warn("execenv: inject runtime config failed (non-fatal)", "error", err)
+		d.logger.Warn("execenv: inject runtime config failed (non-fatal)", "error", briefErr)
 	}
 	if env.LocalWorktree != nil {
 		if err := env.LocalWorktree.ProtectRuntimeConfig(provider); err != nil {
@@ -10823,7 +10896,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 
 	var ghShimDir, ghShimPath, realGHPath string
 	ghShimReady := false
-	if d.cfg.HealthPort > 0 && !customHasGHCred {
+	if !isolatedTools && d.cfg.HealthPort > 0 && !customHasGHCred {
 		var shimErr error
 		ghShimDir, ghShimPath, realGHPath, shimErr = d.ensureGHShim()
 		if shimErr != nil {
@@ -10834,7 +10907,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	}
 	var managedGHToken string
 	var botMode bool
-	if !ghShimReady && (d.cfg.HealthPort == 0 || !customHasGHCred) {
+	if !isolatedTools && !ghShimReady && (d.cfg.HealthPort == 0 || !customHasGHCred) {
 		managedGHToken, botMode = d.resolveTaskManagedGitHubToken(ctx, task)
 		if managedGHToken != "" {
 			agentEnv["GH_TOKEN"] = managedGHToken
@@ -10901,6 +10974,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// Critical internal variables are blocklisted to prevent accidental or
 	// malicious override of daemon-set values.
 	layerCustomEnvAndHermesHome(agentEnv, agentCustomEnv, env.HermesHome, d.logger)
+	d.configureLocalCLI(agentEnv)
 	managedGHActive := !ghShimReady && managedGHToken != "" && !customSetsGHToken && agentEnv["GH_TOKEN"] == managedGHToken
 	gitHubCLIAuthMode := execenv.GitHubCLIAuthDefault
 
@@ -10915,6 +10989,11 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	}
 
 	switch {
+	case isolatedTools:
+		isolateConstantGHConfig()
+		delete(agentEnv, "MULTICA_HOST_GH_CONFIG_DIR")
+		agentEnv[agent.IsolateHostGHEnv] = "1"
+		gitHubCLIAuthMode = execenv.GitHubCLIAuthUnavailable
 	case ghShimReady:
 		// Unified dynamic per-repo `gh` proxy for both cold and warm-pooled
 		// sessions: keeps PATH, MULTICA_GH_PATH, and GH_CONFIG_DIR constant
@@ -11007,6 +11086,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		agentEnv["DSH_TELEMETRY_DISABLED"] = "1"
 	}
 	taskWarmPool := selectTaskWarmPool(d.warmPool, provider, usesCustomProfileCommand, env.LocalWorktree != nil)
+	if task.StudyTurn {
+		taskWarmPool = nil
+	}
 	if taskWarmPool == nil && agentEnv[agent.ManagedGHProxyEnv] != "1" && (agentEnv[agent.ManagedGHAuthEnv] == "1" || agentEnv[agent.IsolateHostGHEnv] == "1") {
 		if err := agent.PrepareColdManagedGHEnv(taskTempDir, agentEnv); err != nil {
 			return TaskResult{}, fmt.Errorf("prepare managed gh environment: %w", err)
@@ -11083,6 +11165,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// daemon never calls agent.New or agent.NewRuntime directly, so the two
 	// factories stay meaning exactly one thing each.
 	backendConfig := agent.Config{
+		LocalModel:     d.cfg.ManagedLocal,
+		LocalStudyTurn: task.StudyTurn,
 		ExecutablePath: entry.Path,
 		LaunchPrefix:   profileFixedArgs,
 		CLIVersion:     resolvedVersion,
@@ -11095,7 +11179,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		BuiltinRuntime: !usesCustomProfileCommand,
 		WarmPool:       taskWarmPool,
 
-		CodexInheritUserHooks: d.cfg.CodexInheritUserHooks && env.CodexHooksFallback == "",
+		CodexInheritUserHooks: inheritHooks && env.CodexHooksFallback == "",
 	}
 	if hermesOverlayActive {
 		// Retire an owner left by a crashed/interrupted daemon before it can
@@ -11134,6 +11218,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 		prompt, skillInvocation = buildRuntimePrompt(task, provider, env.SkillDirectories, promptOptions...)
 		freshFallbackPrompt = ""
+	}
+	if task.StudyTurn {
+		prompt, skillInvocation = task.ChatMessage, nil
 	}
 	backend, err := agent.ResolveBackend(provider, backendConfig)
 	if err != nil {
@@ -11181,6 +11268,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// the ones that do — so a wrapper's subcommand was either dropped on the
 	// floor or spliced in behind `-p` (GH #7046).
 	extraArgs := defaultArgsForProvider(d.cfg, provider)
+	if task.StudyTurn {
+		extraArgs = nil
+	}
 	var mcpConfig json.RawMessage
 	var prepareSessionMCP func(warmHit bool) (*agent.SessionMCPBinding, error)
 	if task.Agent != nil {

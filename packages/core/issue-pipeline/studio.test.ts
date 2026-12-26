@@ -24,6 +24,24 @@ const data: Studio = {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("issue studio response boundary", () => {
+  it("keeps historical rosters readable and requires separate roles in the 18-agent format", () => {
+    const ids = Array.from({ length: 18 }, (_, i) => "agent-" + i);
+    const plan = {
+      status: "running", operator_id: "owner", contributor_ids: ids, synthesis_agent_id: "lead",
+      reviewer_id: "review", fallback_reviewer_id: "reserve", decision_agent_id: "decision", steps: 1,
+    };
+    const parse = (overrides = {}, mode = "full") => StudioSchema.safeParse({
+      ...data, research: { ...research, mode, flow: { ...plan, ...overrides } },
+    }).success;
+    expect(parse()).toBe(true);
+    expect(parse({ contributor_ids: ids.slice(0, 3), synthesis_agent_id: undefined, decision_agent_id: ids[1] })).toBe(true);
+    for (const invalid of [
+      { contributor_ids: ids.slice(0, 17) }, { contributor_ids: [...ids.slice(0, 17), ids[0]] },
+      { synthesis_agent_id: undefined }, { synthesis_agent_id: ids[1] }, { decision_agent_id: ids[14] },
+      { reviewer_id: "lead" }, { fallback_reviewer_id: "review" },
+    ]) expect(parse(invalid)).toBe(false);
+    expect(parse({}, "quick")).toBe(false);
+  });
   it("preserves current evidence, approved references and extra server fields safely", () => {
     const view = {
       ...data,

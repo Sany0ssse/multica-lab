@@ -60,6 +60,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: ${MULTICA_RUNTIME_TARGET:-runtime}
     pull_policy: build
     depends_on:
       postgres:
@@ -68,6 +69,7 @@ services:
       - "127.0.0.1:${BACKEND_PORT:-${API_PORT:-${SERVER_PORT:-${PORT:-8080}}}}:8080"
     volumes:
       - backend_uploads:/app/data/uploads
+      - backend_models:/app/data/models
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-multica}:${POSTGRES_PASSWORD:?Set a generated PostgreSQL password}@postgres:5432/${POSTGRES_DB:-multica}?sslmode=disable
       DATABASE_MAX_CONNS: ${DATABASE_MAX_CONNS:-}
@@ -81,6 +83,7 @@ services:
       REDIS_DISABLE_CLIENT_NAME: ${REDIS_DISABLE_CLIENT_NAME:-}
       MULTICA_TASK_MESSAGE_SLOW_FLUSH_INTERVAL: ${MULTICA_TASK_MESSAGE_SLOW_FLUSH_INTERVAL:-}
       PORT: "8080"
+      MULTICA_LOCAL_SHELL: ${MULTICA_LOCAL_SHELL:-false}
       MAINTENANCE_PORT: ${MAINTENANCE_PORT:-}
       METRICS_ADDR: ${METRICS_ADDR:-}
       REALTIME_METRICS_TOKEN: ${REALTIME_METRICS_TOKEN:-}
@@ -344,3 +347,4 @@ services:
 volumes:
   pgdata:
   backend_uploads:
+  backend_models:

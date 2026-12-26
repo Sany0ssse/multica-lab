@@ -7,6 +7,8 @@ allowed-tools: Bash(multica *), Bash(git *), Bash(gh *)
 
 # Operating Multica
 
+<!-- Modified by Multica community fork contributors. -->
+
 Your runtime brief owns the per-turn workflow: which issue you are on, when to
 comment, what status to write. This skill owns the platform contracts behind
 it — what a command actually does, what the server validates, and which writes
@@ -31,6 +33,7 @@ Read the invariants below, then open the reference(s) your task actually needs
 | `references/autopilots.md` | Autopilots: schedule / webhook / manual triggers, `create_issue` vs `run_only`, why one did not fire |
 | `references/projects.md` | Projects and their durable resources (`github_repo`, `local_directory`, worktree mode); project workflows — status columns, handoffs, a `[Project workflow]` block in your prompt, reading or changing a workflow (`multica workflow`, `multica project workflow`); progress, activity and overview (`multica project progress` / `activity` / `overview`) |
 | `references/runtimes.md` | Runtimes, daemons, `repo checkout`, and the task CLI boundary |
+| `references/local-models.md` | Owner-managed GGUF models, local inference, tool checks and runtime selection |
 | `references/connected-apps.md` | Connected Apps: `multica_apps` MCP gateway, direct remote MCP servers, `multica app list` / `multica app feishu`, and requesting missing connections or scopes |
 | `references/environments.md` | Local environments in the issue sidebar: writing `.multica/environments.toml`, `multica env start` / `stop` / `list`, detected servers |
 | `references/skill-import.md` | Importing a skill into this workspace from a URL, a local archive, or a local directory; editing a workspace skill's content without overwriting someone else's save (`--base-revision`) |

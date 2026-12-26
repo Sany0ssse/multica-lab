@@ -1,3 +1,4 @@
+// Modified by Multica community fork contributors.
 "use client";
 
 import {
@@ -92,6 +93,7 @@ import { ConnectRemoteDialog } from "./connect-remote-dialog";
 import { ProviderLogo } from "./provider-logo";
 import { RuntimeList, buildWorkloadIndex } from "./runtime-list";
 import { RuntimesIntro } from "./runtimes-intro";
+import { LocalModelsPanel } from "./local-models-panel";
 import {
   isPendingCustomRuntime,
   pendingRuntimeFromProfile,
@@ -499,26 +501,34 @@ export function RuntimesPage({
       />
 
       {showIntro ? (
-        <RuntimesIntro
-          action={
-            <AddRuntimeMenu
-              {...addMenuProps}
-              align="start"
-              trigger={
-                <Button>
-                  <Plus aria-hidden="true" />
-                  {t(($) => $.page.add)}
-                </Button>
-              }
-            />
-          }
-        />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="px-6 pt-5">
+            <LocalModelsPanel key={wsId} />
+          </div>
+          <RuntimesIntro
+            action={
+              <AddRuntimeMenu
+                {...addMenuProps}
+                align="start"
+                trigger={
+                  <Button>
+                    <Plus aria-hidden="true" />
+                    {t(($) => $.page.add)}
+                  </Button>
+                }
+              />
+            }
+          />
+        </div>
       ) : (
         <div
           ref={restoreScrollRef}
           data-tab-scroll-root="runtimes"
           className="min-h-0 flex-1 overflow-y-auto"
         >
+          <div className="px-6 pt-5">
+            <LocalModelsPanel key={wsId} />
+          </div>
           <CollectionList
             embedded
             pageShortcuts

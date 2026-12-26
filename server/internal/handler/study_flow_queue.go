@@ -222,6 +222,7 @@ func (h *Handler) buildStudyClaim(ctx context.Context, task *db.AgentTaskQueue, 
 		return denied()
 	}
 	resp.WorkspaceID = workspace
+	resp.StudyTurn = true
 	resp.ChatSessionID = uuidToString(cs.ID)
 	resp.ChatMessage = t.Prompt
 	resp.Agent = &TaskAgentData{ID: t.AgentID, Name: t.Author}

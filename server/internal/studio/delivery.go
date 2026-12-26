@@ -31,6 +31,9 @@ func (d *Delivery) Active() bool {
 }
 func (d *Delivery) Handoff(reason string) { d.Stage = "needs_human"; d.Reason = reason }
 func (v *View) Recheck() {
+	if v.Interface != nil {
+		v.Interface = &InterfaceCheck{Status: "waiting"}
+	}
 	for i := range v.Criteria {
 		v.Criteria[i].Scope = "recheck"
 	}

@@ -1,3 +1,5 @@
+// Modified by Multica community fork contributors.
+export * from "./local-models";
 export * from "./access";
 export * from "./queries";
 export * from "./profiles";

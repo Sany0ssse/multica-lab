@@ -1,3 +1,5 @@
+// Modified by Multica community fork contributors.
+
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -53,6 +55,7 @@ import {
   todayIso,
 } from "../../runtimes/utils";
 import { useT } from "../../i18n";
+import { TeamInsights } from "../../team-insights/team-insights";
 import {
   aggregateAgentFailures,
   aggregateAgentTokens,
@@ -113,7 +116,7 @@ const EMPTY_FAILURE_BY_SQUAD: import("@multica/core/types").DashboardFailureBySq
 const EMPTY_AGENTS: Agent[] = [];
 const EMPTY_SQUADS: Squad[] = [];
 
-type DashboardTab = "usage" | "errors";
+type DashboardTab = "usage" | "errors" | "team";
 const TAB_QUERY_KEY = "tab";
 const DEFAULT_TAB: DashboardTab = "usage";
 
@@ -163,7 +166,8 @@ function useDataFreshness(
 /**
  * Workspace + project usage dashboard.
  *
- * Lives at `/{slug}/usage`. Two tabs, split by the question the reader arrived
+ * Lives at `/{slug}/usage`. Team uses its own date range and issue evidence.
+ * The two resource tabs are split by the question the reader arrived
  * with rather than by which rollup feeds them: Usage answers "what did this
  * cost", Errors answers "what broke". They used to share one scrolling page,
  * where the failure breakdown sat below a leaderboard that could itself run to
@@ -193,7 +197,9 @@ export function DashboardPage() {
   const ranges = dashboardTimeRanges(useFeatureEnabled(DASHBOARD_HISTORY_365D_FLAG, false));
   const days = effectiveRange(selectedDays, history.maxDays, ranges);
   // Every dashboard query waits for the limit and is keyed on it.
-  const historyLimit = history.ready ? history.maxDays : undefined;
+  const tabFromUrl = navigation.searchParams.get(TAB_QUERY_KEY);
+  const tab: DashboardTab = tabFromUrl === "errors" || tabFromUrl === "team" ? tabFromUrl : DEFAULT_TAB;
+  const historyLimit = history.ready && tab !== "team" ? history.maxDays : undefined;
   const billingEnabled = useFeatureEnabled(BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG, false);
   const workspacePaths = useWorkspacePaths();
   const viewPlans = () =>
@@ -244,8 +250,6 @@ export function DashboardPage() {
   // yourself"); component state cannot be linked to. `replace`, not `push`, so
   // flipping tabs does not stack up history entries. An unknown ?tab= value
   // falls back to Usage rather than rendering nothing.
-  const tabFromUrl = navigation.searchParams.get(TAB_QUERY_KEY);
-  const tab: DashboardTab = tabFromUrl === "errors" ? "errors" : DEFAULT_TAB;
   const handleTabChange = (next: string) => {
     const params = new URLSearchParams(navigation.searchParams);
     if (next === DEFAULT_TAB) params.delete(TAB_QUERY_KEY);
@@ -648,9 +652,7 @@ export function DashboardPage() {
       onValueChange={handleTabChange}
       className="flex h-full min-h-0 flex-col gap-0"
     >
-      {/* The two tabs are views of the same data, so they sit beside the
-          title; both share the range and project filter, which is why the
-          filters live in the header and not inside a tab. */}
+      {/* Usage and errors share a reporting window. Team has independent filters. */}
       <PageHeader>
         <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
           <h1 className="flex min-w-0 items-center gap-2 px-2 text-body font-medium">
@@ -670,9 +672,12 @@ export function DashboardPage() {
             >
               {t(($) => $.errors.title)}
             </TabsTrigger>
+            <TabsTrigger value="team" className="h-full rounded-none px-2.5">
+              {locales?.startsWith("uk") ? "Команда" : "Team"}
+            </TabsTrigger>
           </TabsList>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        {tab !== "team" && <div className="flex shrink-0 items-center gap-1">
           {tzLabel ? (
             <span className="mr-1 hidden text-caption text-muted-foreground lg:inline">
               {updatedLabel
@@ -721,7 +726,7 @@ export function DashboardPage() {
           >
             <RefreshCw className={isRefreshing ? "animate-spin motion-reduce:animate-none" : undefined} />
           </IconButton>
-        </div>
+        </div>}
       </PageHeader>
 
       <div
@@ -730,6 +735,12 @@ export function DashboardPage() {
         className="flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
       >
         <div className="mx-auto max-w-6xl p-6">
+          <TabsContent value="team">
+            {tab === "team" && history.ready && <TeamInsights
+              key={JSON.stringify([wsId,viewTZ,history.maxDays])} wsId={wsId} timezone={viewTZ}
+              maxDays={history.maxDays} uk={locales?.startsWith("uk") ?? false}
+            />}
+          </TabsContent>
           <TabsContent value="usage" className="space-y-5">
             {usageLoading ? (
               <DashboardSkeleton />

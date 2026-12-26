@@ -67,8 +67,8 @@ it("copies or delegates only the supplied prompt and keeps failed submissions ed
   });
 });
 
-it("records synthesis for a contributor with an explicit reference to earlier evidence", async () => {
-  const p = props({ ...study, round: "B", status: "synthesize", entries: [
+it("keeps the quick synthesis with a contributor and checks earlier evidence", async () => {
+  const p = props({ ...study, mode:"quick", round: "B", status: "synthesize", entries: [
     contribution, synthesis, { ...contribution, round: "B", author: "Ali" },
   ] });
   render(<ResearchStudio {...p} />);
@@ -80,6 +80,30 @@ it("records synthesis for a contributor with an explicit reference to earlier ev
   fill("Evidence", "-A Narrow screens");
   fireEvent.click(save);
   expect(p.onSubmit).toHaveBeenCalledWith({ ...other, author: "Ali" });
+});
+
+it("reserves full-mode investigators across rounds, summaries and decisions", () => {
+  const separate = { ...synthesis, author: "Lead" };
+  const p = props({ ...study, round: "B", entries: [contribution, separate] });
+  const view = render(<ResearchStudio {...p} />);
+  fill("Contributor", " mOrGaN ");
+  expect(screen.getByRole("alert")).toBeVisible();
+  view.rerender(<ResearchStudio {...p} state={{ ...study, revision: 3, status: "synthesize" }} />);
+  fill("Synthesis lead", contribution.author);
+  expect(screen.getByRole("alert")).toBeVisible();
+  fill("Synthesis lead", "Other");
+  expect(screen.queryByRole("alert")).toBeNull();
+  view.rerender(<ResearchStudio {...p} state={{ ...study, entries: [contribution, separate], round: "", revision: 24, status: "decide" }} />);
+  fill("Decision by", separate.author);
+  expect(screen.getByRole("alert")).toBeVisible();
+});
+
+it("retains old full study history without accepting more reused contributors", () => {
+  const p = props({ ...study, round: "B", entries: [contribution, synthesis] });
+  render(<ResearchStudio {...p} />);
+  expect(screen.getByText(/earlier study reused investigators/)).toBeVisible();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "Reset" })).toBeVisible();
 });
 
 it("offers the same clean text for manual copy when clipboard access fails", async () => {

@@ -1,3 +1,4 @@
+// Modified by Multica community fork contributors.
 package daemon
 
 import (
@@ -99,6 +100,7 @@ func isRuntimeNotFoundError(err error) bool {
 
 // Client handles HTTP communication with the Multica server daemon API.
 type Client struct {
+	managedLocal    bool
 	restartInstance func() *protocol.RestartInstance
 	baseURL         string
 	token           string
@@ -196,7 +198,11 @@ func (c *Client) setIdentityHeaders(req *http.Request) {
 	if c.os != "" {
 		req.Header.Set("X-Client-OS", c.os)
 	}
-	req.Header.Set("X-Client-Capabilities", daemonHTTPClientCapabilities())
+	if c.managedLocal {
+		req.Header.Set("X-Client-Capabilities", strings.Join(ManagedLocalCapabilities(), ","))
+	} else {
+		req.Header.Set("X-Client-Capabilities", daemonHTTPClientCapabilities())
+	}
 }
 
 // daemonClientCapabilities is the X-Client-Capabilities value the daemon

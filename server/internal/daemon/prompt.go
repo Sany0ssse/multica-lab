@@ -1,3 +1,4 @@
+// Modified by Multica community fork contributors.
 package daemon
 
 import (
@@ -560,6 +561,10 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 		b.WriteString("```json\n")
 		b.Write(task.FirstTurnIssue)
 		b.WriteString("\n```\n\nDo NOT run `multica issue get` or `multica issue comment list` for this issue unless new activity arrives; start directly at step 3 with the normal status, work and delivery rules.\n")
+		return b.String()
+	}
+	if provider == "local" {
+		fmt.Fprintf(&b, "Use get_issue with issue_id %q for the task and comments. Only expand threads that exist. Use comment_issue for a factual result and update_issue_status when the workflow permits. Use the CLI for additional platform features when needed.\n", task.IssueID)
 		return b.String()
 	}
 	// The issue read and the comment scan are independent, so this line asks

@@ -19,10 +19,16 @@ func fixture(t *testing.T, mode string, manual bool) *researchbrief.State {
 	}
 	p := Plan{ContributorIDs: []string{uuid.NewString()}, ReviewerID: uuid.NewString(), FallbackReviewerID: uuid.NewString()}
 	if mode == "full" {
-		p.ContributorIDs = append(p.ContributorIDs, uuid.NewString(), uuid.NewString())
+		for range 17 {
+			p.ContributorIDs = append(p.ContributorIDs, uuid.NewString())
+		}
+		p.SynthesisAgentID = uuid.NewString()
 	}
 	if !manual {
 		p.DecisionAgentID = p.ContributorIDs[0]
+		if mode == "full" {
+			p.DecisionAgentID = uuid.NewString()
+		}
 	}
 	if err = Start(&s, p, uuid.NewString(), "uk", "seed-scope"); err != nil {
 		t.Fatal(err)
@@ -101,23 +107,27 @@ func TestFullIsolatedCycleAndCorrection(t *testing.T) {
 	for _, verdict := range []string{"accept", "revise"} {
 		t.Run(verdict, func(t *testing.T) {
 			s := fixture(t, "full", false)
+			seen := map[string]bool{}
 			for _, round := range "ABCDEF" {
-				seen := map[string]bool{}
 				for range 3 {
 					turn, err := Next(s)
-					if err != nil || s.Round != string(round) || seen[turn.AgentID] {
+					if err != nil || s.Round != string(round) || seen[turn.AgentID] || s.Flow.ContributorIDs[len(seen)] != turn.AgentID {
 						t.Fatal("investigator reused", err)
 					}
 					seen[turn.AgentID] = true
 					answer(t, s, "")
 				}
 				turn, err := Next(s)
-				if err != nil || !seen[turn.AgentID] || s.Status != "synthesize" {
+				if err != nil || seen[turn.AgentID] || turn.AgentID != s.Flow.SynthesisAgentID || s.Status != "synthesize" {
 					t.Fatal("invalid lead", err)
 				}
 				answer(t, s, "")
 			}
 			for _, reviewer := range []string{s.Flow.ReviewerID, s.Flow.FallbackReviewerID} {
+				lead, err := Next(s)
+				if err != nil || len(seen) != 18 || lead.AgentID != s.Flow.DecisionAgentID || seen[lead.AgentID] || seen[reviewer] {
+					t.Fatal("invalid full roster", err)
+				}
 				answer(t, s, "")
 				for _, step := range []string{"verify", "audit"} {
 					turn, err := Next(s)
@@ -142,6 +152,59 @@ func TestFullIsolatedCycleAndCorrection(t *testing.T) {
 				t.Fatalf("invalid terminal state %s / %+v", s.Status, s.Flow)
 			}
 		})
+	}
+}
+
+func TestFullPlanRejectsCrossTeamAndRoleReuse(t *testing.T) {
+	for _, replace := range []func(p *Plan){
+		func(p *Plan) { p.ContributorIDs[17] = p.ContributorIDs[0] },
+		func(p *Plan) { p.ContributorIDs = p.ContributorIDs[:3] },
+		func(p *Plan) { p.SynthesisAgentID = "" },
+		func(p *Plan) { p.SynthesisAgentID = p.ContributorIDs[1] },
+		func(p *Plan) { p.DecisionAgentID = p.ContributorIDs[2] },
+		func(p *Plan) { p.ReviewerID = p.ContributorIDs[14] },
+		func(p *Plan) { p.FallbackReviewerID = p.ContributorIDs[17] },
+		func(p *Plan) { p.ReviewerID = p.SynthesisAgentID },
+		func(p *Plan) { p.DecisionAgentID = p.SynthesisAgentID },
+	} {
+		f := fixture(t, "full", false).Flow
+		p := Plan{ContributorIDs: f.ContributorIDs, SynthesisAgentID: f.SynthesisAgentID, DecisionAgentID: f.DecisionAgentID, ReviewerID: f.ReviewerID, FallbackReviewerID: f.FallbackReviewerID}
+		replace(&p)
+		if _, err := p.Participants("full"); err == nil {
+			t.Fatal("invalid plan accepted")
+		}
+	}
+}
+
+func TestOldPlansCanOnlyBeStopped(t *testing.T) {
+	for _, status := range []string{"running", "paused", "failed", "waiting_decision"} {
+		s := fixture(t, "full", true)
+		id := uuid.NewString()
+		if err := Bind(s, id); err != nil {
+			t.Fatal(err)
+		}
+		s.Flow.ContributorIDs = s.Flow.ContributorIDs[:3]
+		s.Flow.SynthesisAgentID = ""
+		s.Flow.Status = status
+		s = restart(t, s)
+		for _, action := range []string{"advance", "pause", "resume", "retry"} {
+			if Control(s, action) == nil {
+				t.Fatalf("legacy plan allowed %s", action)
+			}
+		}
+		if _, err := Next(s); err == nil {
+			t.Fatal("unsafe legacy turn")
+		}
+		if Complete(s, id, s.Flow.ContributorIDs[0], `{"text":"a","evidence":"b"}`) == nil {
+			t.Fatal("accepted old task")
+		}
+		Settle(s)
+		if status == "running" && (s.Flow.Status != "failed" || s.Flow.CanRetry || s.Flow.TaskID != "") {
+			t.Fatal("did not retire old plan")
+		}
+		if Control(s, "cancel") != nil || s.Revision != 0 || s.Flow.Steps != 1 {
+			t.Fatal("could not retire previous plan safely")
+		}
 	}
 }
 

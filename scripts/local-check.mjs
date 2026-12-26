@@ -21,6 +21,8 @@ export function freshSettings(collab = false) {
     MULTICA_TWO_FACTOR_SECRET_KEY: randomBytes(32).toString("base64"),
     FRONTEND_PORT: "3400",
     BACKEND_PORT: "8400",
+    MULTICA_RUNTIME_TARGET: "runtime",
+    MULTICA_LOCAL_SHELL: "false",
     FRONTEND_ORIGIN: "http://127.0.0.1:3400",
     MULTICA_APP_URL: "http://127.0.0.1:3400",
     NEXT_PUBLIC_API_URL: "http://127.0.0.1:8400",
@@ -71,6 +73,15 @@ export function checkModel(config) {
   const api = backend.environment;
   const web = frontend.environment;
   const db = postgres.environment;
+  if (!["true", "false"].includes(api.MULTICA_LOCAL_SHELL) ||
+      (api.MULTICA_LOCAL_SHELL === "true" && backend.build?.target !== "local-models")) {
+    throw new Error("Local shell access requires explicit opt-in and the local-models target.");
+  }
+  if (!["runtime", "local-models"].includes(backend.build?.target) ||
+      config.volumes.backend_models?.name !== project + "_backend_models" ||
+      !backend.volumes?.some((v) => v.source === "backend_models" && v.target === "/app/data/models")) {
+    throw new Error("Expected the standard or local-models build and private model volume.");
+  }
   const sources = [[backend, "Dockerfile", "backend"], [frontend, "Dockerfile.web", "web"]];
   if (collab) sources.push([collab, "Dockerfile.collab", "collab"]);
   if (config.name !== project || Object.keys(config.services).length !== sources.length + 1 ||

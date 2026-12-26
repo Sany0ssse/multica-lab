@@ -69,6 +69,9 @@ func (h *Handler) startDelivery(ctx context.Context, tx pgx.Tx, issue db.Issue, 
 		if !d.Active() && (d == nil || d.Stage != "needs_human") {
 			return empty, studio.ErrConflict
 		}
+		if v.Interface != nil && (v.Interface.Status == "queued" || v.Interface.Status == "running") {
+			v.Interface.Status = "cancelled"
+		}
 		d.Stage = "cancelled"
 		d.Reason = "Further stages cancelled. An issued task may still finish."
 		return empty, studio.Save(ctx, tx, ws, id, &v)
@@ -98,6 +101,9 @@ func (h *Handler) startDelivery(ctx context.Context, tx pgx.Tx, issue db.Issue, 
 		if _, err = deliveryAgent(ctx, q, i, c.OperatorID, agent); err != nil {
 			return empty, err
 		}
+	}
+	if v.Interface != nil && (v.Interface.Status == "running" || v.Interface.Status == "queued") {
+		return empty, fmt.Errorf("%w: finish browser checks first", studio.ErrInput)
 	}
 	v.Pipeline = &studio.Delivery{OperatorID: c.OperatorID, ExecutorID: c.ExecutorID, ReviewerID: c.ReviewerID, FixerID: c.FixerID,
 		Stage: "execute", IssueStatus: i.Status, Scope: v.Scope, Content: deliveryContent(i), StartedAt: time.Now().UTC()}
@@ -313,6 +319,12 @@ func (h *Handler) nextDelivery(ctx context.Context, tx pgx.Tx, i db.Issue, v *st
 				d.WaitSince = &now
 				return empty, true, nil
 			case decision.Action == qualityci.Continue && decision.Report.Status == qualityci.Passed:
+				if v.Interface != nil {
+					v.Scope = scope
+					if wait, changed := v.BrowserStep(head, interfaceAvailable(i.WorkspaceID, i.ID)); wait {
+						return empty, changed, nil
+					}
+				}
 				ready, err := studio.Ready(ctx, tx, i.ID)
 				if err != nil {
 					return empty, false, err

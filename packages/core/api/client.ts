@@ -372,6 +372,19 @@ import type {
 import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug, getCurrentWsId } from "../platform/workspace-storage";
+import {
+  LocalModelSchema,
+  LocalModelsSchema,
+  LocalEngineSchema,
+  LocalModelStartSchema,
+  LocalModelUploadSchema,
+  LocalToolCheckSchema,
+  type LocalModel,
+  type LocalModels,
+  type LocalEngine,
+  type LocalModelUpload,
+  type LocalToolCheck,
+} from "./local-model-schemas";
 import { parseWithFallback } from "./schema";
 import { StudioSchema, type Studio, type StudioCommand } from "../issue-pipeline/studio";
 import { getApiRequestObserver } from "./request-observer";
@@ -1161,6 +1174,156 @@ async function answerOrTimeout(request: Promise<Response>): Promise<Response> {
 }
 
 export class ApiClient {
+  async listLocalModels(): Promise<LocalModels> {
+    const raw = await this.fetch<unknown>("/api/local-models");
+    return parseWithFallback(
+      raw,
+      LocalModelsSchema,
+      { enabled: false, models: [] },
+      { endpoint: "GET /api/local-models" },
+    );
+  }
+
+  async installLocalEngine(): Promise<LocalEngine> {
+    const raw = await this.fetch<unknown>("/api/local-models/engine", {
+      method: "POST",
+    });
+    const result = parseWithFallback<LocalEngine | null>(
+      raw,
+      LocalEngineSchema,
+      null,
+      { endpoint: "POST /api/local-models/engine" },
+    );
+    if (!result) throw new Error("Invalid local engine response");
+    return result;
+  }
+
+  async importLocalModel(
+    name: string,
+    file: Blob,
+    signal?: AbortSignal,
+    onProgress?: (fraction: number) => void,
+  ): Promise<LocalModel> {
+    const raw = await this.fetch<unknown>("/api/local-models/uploads", {
+      method: "POST",
+      body: JSON.stringify({ name, bytes: file.size }),
+      signal,
+    });
+    const upload = parseWithFallback<LocalModelUpload | null>(
+      raw,
+      LocalModelUploadSchema,
+      null,
+      { endpoint: "POST /api/local-models/uploads" },
+    );
+    if (!upload || upload.offset !== 0 || upload.bytes !== file.size)
+      throw new Error("Invalid local model upload response");
+    const path = `/api/local-models/uploads/${encodeURIComponent(upload.id)}`;
+    try {
+      for (let offset = 0; offset < file.size; ) {
+        const chunk = file.slice(offset, offset + upload.chunk_bytes);
+        const response = await this.fetchRaw(`${path}?offset=${offset}`, {
+          method: "PUT",
+          body: chunk,
+          signal,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+        const state = parseWithFallback<LocalModelUpload | null>(
+          await response.json(),
+          LocalModelUploadSchema,
+          null,
+          { endpoint: "PUT /api/local-models/uploads/:id" },
+        );
+        if (
+          !state ||
+          state.id !== upload.id ||
+          state.bytes !== file.size ||
+          state.offset !== offset + chunk.size
+        )
+          throw new Error("Invalid model upload progress");
+        offset = state.offset;
+        onProgress?.(offset / file.size);
+      }
+      const completed = await this.fetch<unknown>(`${path}/finish`, {
+        method: "POST",
+        signal,
+      });
+      const result = parseWithFallback<LocalModel | null>(
+        completed,
+        LocalModelSchema,
+        null,
+        { endpoint: "POST /api/local-models/uploads/:id/finish" },
+      );
+      if (!result) throw new Error("Invalid local model response");
+      return result;
+    } catch (error) {
+      // Use a fresh request: the upload's signal may already be aborted.
+      await this.fetchRaw(path, { method: "DELETE" }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async startLocalModel(id: string): Promise<void> {
+    const raw = await this.fetch<unknown>(
+      `/api/local-models/${encodeURIComponent(id)}/start`,
+      { method: "POST" },
+    );
+    const result = parseWithFallback<{ accepted: true } | null>(
+      raw,
+      LocalModelStartSchema,
+      null,
+      { endpoint: "POST /api/local-models/:id/start" },
+    );
+    if (!result) throw new Error("Local model start was not accepted");
+  }
+
+  async checkLocalModelTools(id: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/local-models/${encodeURIComponent(id)}/check-tools`,
+      { method: "POST" },
+    );
+    const result = parseWithFallback<LocalToolCheck | null>(
+      raw,
+      LocalToolCheckSchema,
+      null,
+      { endpoint: "POST /api/local-models/:id/check-tools" },
+    );
+    if (!result) throw new Error("Invalid local tool check response");
+    return result;
+  }
+
+  async stopLocalModel(id: string): Promise<LocalModel> {
+    const raw = await this.fetch<unknown>(
+      `/api/local-models/${encodeURIComponent(id)}/stop`,
+      { method: "POST" },
+    );
+    const result = parseWithFallback<LocalModel | null>(
+      raw,
+      LocalModelSchema,
+      null,
+      { endpoint: "POST /api/local-models/:id/stop" },
+    );
+    if (!result) throw new Error("Invalid local model response");
+    return result;
+  }
+
+  async updateLocalModel(
+    id: string,
+    settings: { name: string; context_size: number; gpu_layers: number },
+  ): Promise<LocalModel> {
+    const raw = await this.fetch<unknown>(
+      `/api/local-models/${encodeURIComponent(id)}`,
+      { method: "PUT", body: JSON.stringify(settings) },
+    );
+    const result = parseWithFallback<LocalModel | null>(
+      raw,
+      LocalModelSchema,
+      null,
+      { endpoint: "PUT /api/local-models/:id" },
+    );
+    if (!result) throw new Error("Invalid local model response");
+    return result;
+  }
+
   private parseDoc(raw: unknown, endpoint: string): Doc {
     const doc = parseWithFallback<Doc | null>(raw, DocSchema, null, {
       endpoint,

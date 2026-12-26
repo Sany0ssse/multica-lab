@@ -1,10 +1,12 @@
+import { InterfaceSchema } from "./interface";
 import { z } from "zod";
 
 const required = z.string().trim().min(1);
 export const ResearchFlowSchema = z.object({
   status: z.enum(["running", "paused", "waiting_decision", "failed", "cancelled", "completed"]),
   operator_id: required,
-  contributor_ids: z.array(required).min(1).max(3),
+  contributor_ids: z.array(required).max(18),
+  synthesis_agent_id: required.nullish(),
   reviewer_id: required,
   fallback_reviewer_id: z.string().nullish(),
   decision_agent_id: z.string().nullish(),
@@ -13,11 +15,27 @@ export const ResearchFlowSchema = z.object({
   steps: z.number().int().nonnegative(),
   retries: z.number().int().nonnegative().optional(),
   can_retry: z.boolean().optional(),
+}).refine((flow) => {
+  const ids = [...flow.contributor_ids];
+  // A three-person roster is historical data. It stays readable for
+  // review and cancellation, never as a template for a new run.
+  if (ids.length === 18) {
+    if (!flow.synthesis_agent_id) return false;
+    ids.push(flow.synthesis_agent_id);
+    if (flow.decision_agent_id) ids.push(flow.decision_agent_id);
+  } else {
+    if (![1, 3].includes(ids.length) || flow.synthesis_agent_id) return false;
+    if (flow.decision_agent_id && !ids.includes(flow.decision_agent_id)) ids.push(flow.decision_agent_id);
+  }
+  ids.push(flow.reviewer_id);
+  if (flow.fallback_reviewer_id) ids.push(flow.fallback_reviewer_id);
+  return new Set(ids.map((id) => id.toLowerCase())).size === ids.length;
 });
 export type ResearchFlow = z.infer<typeof ResearchFlowSchema>;
 export type FlowRequest = {
   action: "start";
   contributor_ids: string[];
+  synthesis_agent_id?: string;
   reviewer_id: string;
   fallback_reviewer_id?: string;
   decision_agent_id?: string;
@@ -34,7 +52,7 @@ export const ResearchSchema = z.object({
   status: z.enum(["collect", "synthesize", "decide", "verify", "audit", "approved", "unresolved"]),
   round: z.string(), revision: z.number().int().nonnegative(),
   flow: ResearchFlowSchema.nullish(),
-});
+}).refine(({ mode, flow }) => !flow || (mode === "quick") === (flow.contributor_ids.length === 1));
 export type ResearchState = z.infer<typeof ResearchSchema>;
 const criterion = z.object({
   id: required, text: required, result: z.enum(["open", "pass", "fail"]),
@@ -52,6 +70,8 @@ export const PipelineSchema = z.object({
 });
 export type Pipeline = z.infer<typeof PipelineSchema>;
 export const StudioSchema = z.object({
+  interface_available: z.boolean().optional(),
+  interface: InterfaceSchema.optional(),
   can_manage_lessons: z.boolean().optional(),
   version: z.number().int().nonnegative(), scope: required,
   criteria: z.array(criterion), lessons: z.array(lesson), research: ResearchSchema.nullable(),
@@ -65,8 +85,9 @@ export const StudioSchema = z.object({
       checks: z.array(z.object({ name: z.string(), status: z.string() })),
     })),
   }),
-}).refine(({ ci, criteria, scope, ready }) => {
-  if (ready !== criteria.every((c) => c.result === "pass" && c.scope === scope)) return false;
+}).refine(({ ci, criteria, scope, ready, interface: browser }) => {
+  const valid = !browser || (browser.status === "passed" && browser.scope === scope);
+  if (ready !== (valid && criteria.every((c) => c.result === "pass" && c.scope === scope))) return false;
   if (!ci.pulls.length) return ci.status === "unlinked";
   if (ci.status === "unlinked") return false;
   const expected = ["failed", "stale", "pending"].find((status) =>
@@ -79,6 +100,7 @@ export const StudioSchema = z.object({
 });
 export type Studio = z.infer<typeof StudioSchema>;
 export type StudioAction =
+  | { action: "interface_run" | "interface_cancel" | "interface_disable" }
   | { action: "pipeline_start"; executor_id: string; reviewer_id: string; fixer_id: string }
   | { action: "pipeline_retry" | "pipeline_cancel" }
   | { action: "flow"; request: FlowRequest; revision: number }

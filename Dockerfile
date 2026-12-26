@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       ./cmd/agent_secrets ./cmd/rekey_secrets ./cmd/reset_two_factor
 
 # --- Runtime stage ---
-FROM alpine:3.24
+FROM alpine:3.24 AS standard
 
 RUN apk add --no-cache ca-certificates tzdata
 
@@ -56,8 +56,28 @@ COPY LICENSE NOTICE ./
 # LICENSE sits at ee/LICENSE, as it does under server/ in the repository.
 COPY server/ee/LICENSE ./ee/LICENSE
 COPY docker/entrypoint.sh .
-RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh
+RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh \
+    && mkdir -p /app/data/uploads /app/data/models \
+    && chown 10001:10001 /app/data/uploads /app/data/models \
+    && chmod 0700 /app/data/uploads /app/data/models
 
 EXPOSE 8080
 
 ENTRYPOINT ["./entrypoint.sh"]
+
+# The pinned Linux inference archive targets glibc. This opt-in target keeps
+# the default Alpine service unchanged and runs the API as an unprivileged user.
+FROM ubuntu:24.04 AS local-models
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates tzdata git libcurl4t64 libgomp1 libstdc++6 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 multica \
+    && install -d -o multica -g multica -m 0700 /app/data/uploads /app/data/models
+WORKDIR /app
+COPY --from=standard /app/ /app/
+ENV MULTICA_LOCAL_MODELS_ROOT=/app/data/models MULTICA_LOCAL_CLI_PATH=/app/multica HOME=/home/multica
+USER multica
+EXPOSE 8080
+ENTRYPOINT ["./entrypoint.sh"]
+
+FROM standard AS runtime

@@ -91,7 +91,7 @@ func TestIssueStudioBoundaries(t *testing.T) {
 
 func TestIssueDeliverySimulated(t *testing.T) {
 	ctx := context.Background()
-	for _, mode := range []string{"success", "changed", "unlinked", "repair", "cancel", "pending"} {
+	for _, mode := range []string{"success", "changed", "unlinked", "repair", "cancel", "pending", "browser"} {
 		t.Run(mode, func(t *testing.T) {
 			rt := dbfx.Runtime(t, "Delivery fixture")
 			f := fakeStudy{id: dbfx.Issue(t, "Sample delivery", testutil.Cols{"status": "todo"}), runtime: rt}
@@ -109,6 +109,12 @@ func TestIssueDeliverySimulated(t *testing.T) {
 				return f.call(t, false, nil, 200)
 			}
 			v := f.call(t, false, nil, 200)
+			key := studyKey{}
+			if mode == "browser" {
+				key = browserFixture(t, f.id)
+				v = f.call(t, false, deliveryCommand(v, "interface_run"), 200)
+				v = f.call(t, false, deliveryCommand(v, "interface_cancel"), 200)
+			}
 			start := deliveryCommand(v, "pipeline_start")
 			start["executor_id"] = dbfx.Agent(t, "Builder", rt)
 			start["reviewer_id"] = start["executor_id"]
@@ -196,6 +202,21 @@ func TestIssueDeliverySimulated(t *testing.T) {
 					t.Fatal("CI wait did not persist")
 				}
 				exec("INSERT INTO github_pull_request_check_run(pr_id,head_sha,ordinal,name,status,conclusion) VALUES($1,'head1',1,'fixture','completed','success')", pr)
+				v = tick()
+			}
+			if mode == "browser" {
+				if v.Pipeline.Stage != "ci" || v.Interface.Status != "queued" || v.Version != tick().Version {
+					t.Fatal("browser check omitted or issued twice")
+				}
+				c, err := testHandler.browserTransition(ctx, key, nil)
+				if err != nil || c == nil || c.Head != "head1" {
+					t.Fatal("wrong preview revision")
+				}
+				c.Probes = browserMeasurements(t)
+				c.Status, c.Reason = browserVerdict(c.Probes)
+				if _, err = testHandler.browserTransition(ctx, key, c); err != nil {
+					t.Fatal(err)
+				}
 				v = tick()
 			}
 			i, err := testHandler.Queries.GetIssue(ctx, parseUUID(f.id))

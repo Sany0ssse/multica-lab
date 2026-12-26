@@ -13,6 +13,7 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { cn } from "@multica/ui/lib/utils";
+import { InterfaceResults } from "./interface-results";
 import { PipelinePanel } from "./pipeline-panel";
 import { ResearchTab } from "./research-flow";
 
@@ -117,6 +118,7 @@ function Acceptance({ data, ...editor }: Editor & { data: Studio }) {
       <Input disabled={busy} className="min-w-32 flex-1" aria-label={label} maxLength={500} placeholder={t("What must work?", "Що має працювати?")} value={text} onChange={(e) => setText(e.target.value)} />
       <Button variant="brand" type="submit" disabled={busy || !text.trim()}><Plus />{t("Add", "Додати")}</Button>
     </form>
+    <InterfaceResults data={data} {...editor} />
     <Checks data={data} t={t} />
   </>;
 }
@@ -183,7 +185,7 @@ export function IssueStudio({ wsId, issueId, title, locale, closed, projectId, o
   const busy = save.isPending || query.isError;
   const editor = { t, send, busy };
   const pending = data?.criteria.filter((c) => c.result !== "pass" || c.scope !== data.scope).length ?? 0;
-  const attention = data?.pipeline?.stage === "needs_human" || data?.ci.status === "failed" ||
+  const attention = (data?.interface && (data.interface.status === "failed" || (data.interface.status === "passed" && !data.ready))) || data?.pipeline?.stage === "needs_human" || data?.ci.status === "failed" ||
     data?.research?.flow?.status === "failed" || data?.research?.status === "unresolved";
   const needsDecision = data?.research?.status === "decide" && data.research.flow?.status === "waiting_decision";
   const tabs = [
@@ -195,7 +197,8 @@ export function IssueStudio({ wsId, issueId, title, locale, closed, projectId, o
   const label = query.isError ? t("Unavailable", "Недоступно") : attention ? t("Review needed", "Потрібна увага")
     : needsDecision ? t("Decision needed", "Потрібне рішення") : pending
     ? t(`${pending} to verify`, `Перевірити · ${pending}`)
-    : data?.criteria.length ? t("Criteria met", "Критерії виконано")
+    : data?.interface && !data.ready ? t("Browser checks", "Перевірки у браузері")
+    : data?.criteria.length || data?.interface ? t("Criteria met", "Критерії виконано")
     : data?.research ? t("Research", "Дослідження") : t("Checks & research", "Перевірки й дослідження");
   const titleLabel = t("Issue review", "Перевірка завдання");
   return <Collapsible open={open} onOpenChange={setOpen} className="@container my-4 min-w-0 rounded-lg border border-border bg-background text-body text-foreground [overflow-wrap:anywhere]">

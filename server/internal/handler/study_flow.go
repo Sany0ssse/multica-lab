@@ -112,7 +112,7 @@ func applyStudyCommand(ctx context.Context, q *db.Queries, ws, id pgtype.UUID, v
 			return errStudyAccess
 		}
 	}
-	if len(c.ContributorIDs) > 0 || c.ReviewerID != "" || c.FallbackReviewerID != "" || c.DecisionAgentID != "" {
+	if len(c.ContributorIDs) > 0 || c.SynthesisAgentID != "" || c.ReviewerID != "" || c.FallbackReviewerID != "" || c.DecisionAgentID != "" {
 		return fmt.Errorf("%w: agent selection is fixed after start", studio.ErrInput)
 	}
 	if err := studyflow.Control(s, c.Action); err != nil {

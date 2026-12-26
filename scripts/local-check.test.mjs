@@ -75,3 +75,16 @@ test("development override also uses local sources", { skip: !hasCompose }, () =
     assert.equal(services[name].pull_policy, "build");
   }
 });
+
+test("the model manager requires the dedicated opt-in build target", { skip: !hasCompose }, () => {
+  const settings = freshSettings();
+  assert.equal(settings.MULTICA_LOCAL_SHELL, "false");
+  assert.throws(() => checkModel(render({ ...settings, MULTICA_LOCAL_SHELL: "true" })), /shell access/);
+  assert.equal(render(settings).services.backend.build.target, "runtime");
+  const config = render({ ...settings, MULTICA_RUNTIME_TARGET: "local-models" });
+  checkModel(config);
+  assert.equal(config.services.backend.build.target, "local-models");
+  assert.equal(config.services.backend.environment.MULTICA_LOCAL_SHELL, "false");
+  config.services.backend.build.target = "builder";
+  assert.throws(() => checkModel(config), /local-models build/);
+});

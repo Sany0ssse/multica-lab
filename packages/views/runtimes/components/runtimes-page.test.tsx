@@ -1,3 +1,4 @@
+// Modified by Multica community fork contributors.
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -6,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
-import { runtimeProfileListOptions } from "@multica/core/runtimes";
+import { localModelKeys, runtimeProfileListOptions } from "@multica/core/runtimes";
 import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import type { Agent, AgentRuntime } from "@multica/core/types";
@@ -147,6 +148,7 @@ function renderPage({
   });
   if (runtimes) qc.setQueryData(runtimeListOptions(WS).queryKey, runtimes);
   qc.setQueryData(runtimeProfileListOptions(WS).queryKey, []);
+  qc.setQueryData(localModelKeys.all(WS), { enabled: true, models: [] });
   qc.setQueryData(agentListOptions(WS).queryKey, agents);
   qc.setQueryData(memberListOptions(WS).queryKey, []);
   qc.setQueryData(agentTaskSnapshotOptions(WS).queryKey, []);
@@ -170,6 +172,11 @@ function renderPage({
 }
 
 describe("RuntimesPage", () => {
+  it.each([{ runtimes: [] }, { runtimes: [makeRuntime()] }])("offers local models before and after the first machine (%#)", ({ runtimes }) => {
+    renderPage({ runtimes });
+    expect(screen.getByRole("button", { name: "Add model" })).toBeVisible();
+  });
+
   it("links each runtime's settings from the machine row menu", async () => {
     renderPage({
       runtimes: [

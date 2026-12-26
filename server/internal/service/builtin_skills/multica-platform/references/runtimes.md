@@ -1,5 +1,9 @@
 # Runtimes and repos
 
+<!-- Modified by Multica community fork contributors. -->
+
+For a managed GGUF runtime, read [Local models](local-models.md). Its owner controls installation and startup.
+
 A runtime is the execution target behind an agent. A daemon owns local runtime
 processes and claims queued tasks from the server.
 

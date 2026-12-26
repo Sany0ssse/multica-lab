@@ -43,10 +43,17 @@ func (s State) prompt(locale string, useExcerpts bool) string {
 			"Почни в новому діалозі без чужих пропозицій. Самостійно розв’яжи все завдання. Опиши механізм, припущення та перевірку, яка може їх спростувати. Вкажи, що перевірено і що досі невідомо.",
 		))
 	case "synthesize":
-		fmt.Fprintf(&b, tr(
-			"Lead approach %s as one of its contributors. Combine the independent findings. Name the mechanism on the first line. Explain how it addresses the whole issue, including failures, tests and remaining gaps.",
-			"Як учасник підходу %s, підготуй спільний висновок. Об’єднай незалежні внески. У першому рядку назви механізм. Поясни, як він розв’язує все завдання, що не спрацювало, що перевірено й чого бракує.",
-		), s.Round)
+		if s.Mode == "full" {
+			fmt.Fprintf(&b, tr(
+				"Independently synthesize the three findings for approach %s. Name the mechanism on the first line. Explain how it addresses the whole issue, including failures, tests and remaining gaps.",
+				"Незалежно узагальни три внески для підходу %s. У першому рядку назви механізм. Поясни, як він розв’язує все завдання, що не спрацювало, що перевірено й чого бракує.",
+			), s.Round)
+		} else {
+			fmt.Fprintf(&b, tr(
+				"Lead approach %s as one of its contributors. Combine the independent findings. Name the mechanism on the first line. Explain how it addresses the whole issue, including failures, tests and remaining gaps.",
+				"Як учасник підходу %s, підготуй спільний висновок. Об’єднай незалежні внески. У першому рядку назви механізм. Поясни, як він розв’язує все завдання, що не спрацювало, що перевірено й чого бракує.",
+			), s.Round)
+		}
 		if s.Round != "A" {
 			b.WriteString(tr(
 				" Explain how this mechanism differs from earlier ones. Retest a decisive earlier claim. Start the evidence with +A to confirm or -A to refute, using the tested approach letter, then a space and your findings.",

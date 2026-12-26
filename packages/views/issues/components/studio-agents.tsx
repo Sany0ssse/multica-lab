@@ -5,9 +5,7 @@ import { isAgentRuntimeBound } from "@multica/core/agents";
 import { canAssignAgentToIssue, useCurrentMember } from "@multica/core/permissions";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import { agentListOptions } from "@multica/core/workspace/queries";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@multica/ui/components/ui/select";
-
-type Choice = { id: string; label: string };
+export { Assignment } from "./studio-agents-select";
 
 export function useStudioAgents(wsId: string, uk: boolean, purpose: "research" | "pipeline") {
   const member = useCurrentMember(wsId);
@@ -23,6 +21,7 @@ export function useStudioAgents(wsId: string, uk: boolean, purpose: "research" |
       (agent.owner_id === member.userId && agent.permission_mode === "private" && owned.has(agent.runtime_id))),
   ).map((agent) => ({
     id: agent.id,
+    offline: agent.runtime_availability === "offline",
     label: agent.name + (agent.runtime_availability === "offline" ? uk ? " · Не в мережі" : " · Offline" : ""),
   }));
   return {
@@ -31,29 +30,4 @@ export function useStudioAgents(wsId: string, uk: boolean, purpose: "research" |
     error: !member.userId || member.isError || agents.isError || (research && runtimes.isError),
     loading: member.isLoading || agents.isPending || (research && runtimes.isPending),
   };
-}
-
-export function Assignment({ name, choices, value, onChange, disabled, empty }: {
-  name: string;
-  choices: Choice[];
-  value: string;
-  onChange: (value: string) => void;
-  disabled: boolean;
-  empty: string;
-}) {
-  const options = [{ value: "", label: empty }, ...choices.map(({ id, label }) => ({ label, value: id }))];
-  return (
-    <div className="min-w-0 space-y-1">
-      <div className="text-label font-medium">{name}</div>
-      <Select items={options} disabled={disabled} value={options.some((item) => item.value === value) ? value : ""}
-        onValueChange={(next) => onChange(next ?? "")}>
-        <SelectTrigger aria-label={name} className="w-full min-w-0">
-          <SelectValue className="truncate" />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
-  );
 }

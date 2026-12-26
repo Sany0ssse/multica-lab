@@ -15,6 +15,7 @@ import (
 
 type Plan struct {
 	ContributorIDs     []string `json:"contributor_ids"`
+	SynthesisAgentID   string   `json:"synthesis_agent_id,omitempty"`
 	ReviewerID         string   `json:"reviewer_id"`
 	FallbackReviewerID string   `json:"fallback_reviewer_id,omitempty"`
 	DecisionAgentID    string   `json:"decision_agent_id,omitempty"`
@@ -27,10 +28,10 @@ func validID(s string) bool {
 	return err == nil && id != uuid.Nil && s == id.String()
 }
 
-// Participants validates the roles before any agent can be queued. A decision
-// lead may also investigate, but a verifier must be new to the entire study.
+// Participants validates the entire roster before the first task. Full plans
+// store six consecutive triples in A–F order. Only Quick shares roles.
 func (p Plan) Participants(mode string) ([]string, error) {
-	count := 3
+	count := 18
 	if mode == "quick" {
 		count = 1
 	}
@@ -38,7 +39,12 @@ func (p Plan) Participants(mode string) ([]string, error) {
 		return nil, fmt.Errorf("select %d distinct investigators for this mode", count)
 	}
 	ids := slices.Clone(p.ContributorIDs)
-	if p.DecisionAgentID != "" && !slices.Contains(ids, p.DecisionAgentID) {
+	if mode == "full" {
+		ids = append(ids, p.SynthesisAgentID)
+	} else if p.SynthesisAgentID != "" {
+		return nil, errors.New("quick research uses its investigator for synthesis")
+	}
+	if p.DecisionAgentID != "" && (mode == "full" || !slices.Contains(ids, p.DecisionAgentID)) {
 		ids = append(ids, p.DecisionAgentID)
 	}
 	ids = append(ids, p.ReviewerID)
@@ -47,7 +53,7 @@ func (p Plan) Participants(mode string) ([]string, error) {
 	}
 	for i, id := range ids {
 		if !validID(id) || slices.Contains(ids[:i], id) {
-			return nil, errors.New("use distinct investigators and independent reviewers with valid IDs")
+			return nil, errors.New("select distinct investigators and separate agents for synthesis, decision and review")
 		}
 	}
 	return ids, nil
@@ -69,7 +75,7 @@ func Start(s *researchbrief.State, p Plan, operatorID, locale, scope string) err
 		locale = "en"
 	}
 	s.Flow = &researchbrief.Flow{OperatorID: operatorID, Scope: scope, Locale: locale, Status: "running",
-		ContributorIDs: slices.Clone(p.ContributorIDs), ReviewerID: p.ReviewerID,
+		ContributorIDs: slices.Clone(p.ContributorIDs), SynthesisAgentID: p.SynthesisAgentID, ReviewerID: p.ReviewerID,
 		FallbackReviewerID: p.FallbackReviewerID, DecisionAgentID: p.DecisionAgentID}
 	return nil
 }
@@ -80,6 +86,9 @@ func Control(s *researchbrief.State, action string) error {
 	f := s.Flow
 	if f == nil {
 		return errors.New("automation has not started")
+	}
+	if s.LegacyFlow() && action != "cancel" {
+		return errors.New("stop this older plan and start a new study with 18 investigators")
 	}
 	switch {
 	case action == "pause" && f.Status == "running":
@@ -110,7 +119,14 @@ func Fail(s *researchbrief.State, reason string, retryable bool) {
 
 // Settle also handles a decision submitted through the manual endpoint.
 func Settle(s *researchbrief.State) {
-	if !Active(s) || s.Flow.TaskID != "" {
+	if !Active(s) {
+		return
+	}
+	if s.LegacyFlow() {
+		Fail(s, "This older plan is read-only. Stop automation and start a new study with 18 investigators.", false)
+		return
+	}
+	if s.Flow.TaskID != "" {
 		return
 	}
 	f := s.Flow
@@ -148,7 +164,7 @@ func Next(s *researchbrief.State) (Turn, error) {
 		return Turn{}, errors.New("no automated step available")
 	}
 	f := s.Flow
-	p := Plan{f.ContributorIDs, f.ReviewerID, f.FallbackReviewerID, f.DecisionAgentID}
+	p := Plan{ContributorIDs: f.ContributorIDs, SynthesisAgentID: f.SynthesisAgentID, ReviewerID: f.ReviewerID, FallbackReviewerID: f.FallbackReviewerID, DecisionAgentID: f.DecisionAgentID}
 	if _, err := p.Participants(s.Mode); err != nil {
 		return Turn{}, err
 	}
@@ -160,6 +176,10 @@ func Next(s *researchbrief.State) (Turn, error) {
 	slot := 0
 	switch s.Status {
 	case "collect", "synthesize":
+		if s.Status == "synthesize" && s.Mode == "full" {
+			id, label = f.SynthesisAgentID, "Synthesis lead"
+			break
+		}
 		if s.Status == "collect" {
 			for _, e := range s.Entries {
 				if e.Round == s.Round && e.Kind == "collect" {
@@ -167,11 +187,15 @@ func Next(s *researchbrief.State) (Turn, error) {
 				}
 			}
 		}
-		if slot >= len(f.ContributorIDs) {
+		index := slot
+		if s.Mode == "full" {
+			index += 3 * int(s.Round[0]-'A')
+		}
+		if index >= len(f.ContributorIDs) {
 			return Turn{}, errors.New("no investigator available for this step")
 		}
-		id = f.ContributorIDs[slot]
-		label = fmt.Sprintf("Investigator %d", slot+1)
+		id = f.ContributorIDs[index]
+		label = fmt.Sprintf("Investigator %d", index+1)
 	case "decide":
 		id, label = f.DecisionAgentID, "Decision lead"
 		if i := slices.Index(f.ContributorIDs, id); i >= 0 {
@@ -192,7 +216,7 @@ func Next(s *researchbrief.State) (Turn, error) {
 // Bind seals one queue ID to one revision. It is called before the enqueue
 // transaction commits, so a failed insert or save never leaves a live cursor.
 func Bind(s *researchbrief.State, taskID string) error {
-	if !Active(s) || s.Flow.Status != "running" || s.Flow.TaskID != "" || !validID(taskID) {
+	if !Active(s) || s.LegacyFlow() || s.Flow.Status != "running" || s.Flow.TaskID != "" || !validID(taskID) {
 		return errors.New("cannot bind this task")
 	}
 	f := s.Flow

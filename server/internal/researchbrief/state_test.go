@@ -101,7 +101,11 @@ func toDecision(t *testing.T, mode string) State {
 			if s.Status != "collect" || s.Round != round || s.Prompt("en") != isolated {
 				t.Fatalf("expected isolated collection %s/%d at %d", round, i, s.Revision)
 			}
-			submit(t, &s, contribution(round, i))
+			e := contribution(round, i)
+			if mode == "full" {
+				e.Author = fmt.Sprintf("Agent %s%d", round, i)
+			}
+			submit(t, &s, e)
 		}
 		prompt := s.Prompt("uk-UA")
 		if s.Status != "synthesize" || s.Round != round || strings.Contains(prompt, "Agent") {
@@ -116,6 +120,9 @@ func toDecision(t *testing.T, mode string) State {
 			t.Fatalf("incorrect prior material passed to lead %s", round)
 		}
 		e := synthesis(round)
+		if mode == "full" {
+			e.Author = "Synthesis lead"
+		}
 		if round == "F" {
 			e.Evidence = "-E benchmark F"
 		}
@@ -207,10 +214,35 @@ func TestSubmissionValidation(t *testing.T) {
 	reject(t, &s, synthesis("A"))
 	submit(t, &s, contribution("A", 3))
 	reject(t, &s, contribution("A", 4))
-	wrong := synthesis("A")
-	wrong.Author = "Outsider"
-	reject(t, &s, wrong)
-	submit(t, &s, synthesis("A"))
+	reject(t, &s, synthesis("A"))
+	lead := synthesis("A")
+	lead.Author = "Independent lead"
+	submit(t, &s, lead)
+	reject(t, &s, contribution("B", 1))
+	next := contribution("B", 2)
+	next.Author = "independent LEAD"
+	reject(t, &s, next)
+}
+
+func TestFullDecisionAndReviewNeedSeparateAuthors(t *testing.T) {
+	s := toDecision(t, "full")
+	e := decision("A")
+	for _, name := range []string{"agent A1", "Agent F3", "Synthesis lead"} {
+		e.Author = name
+		reject(t, &s, e)
+	}
+	submit(t, &s, decision("A"))
+	reject(t, &s, review("verify", "Agent D2", "accept"))
+	reject(t, &s, review("verify", "Synthesis lead", "accept"))
+}
+
+func TestLegacyStudyPreservesArchive(t *testing.T) {
+	s := start(t, "full")
+	s.Flow = &Flow{ContributorIDs: []string{"one", "two", "three"}}
+	if s.Prompt("en") != "" || s.Assignment("uk") != "" {
+		t.Fatal("legacy study still produced input")
+	}
+	reject(t, &s, contribution("A", 1))
 }
 
 func TestPriorClaimAndDistinctMechanism(t *testing.T) {
