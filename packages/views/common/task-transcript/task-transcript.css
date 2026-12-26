@@ -1,0 +1,128 @@
+/*
+ * Log-scale markdown for transcript agent text (rendered via RichContent with
+ * className="transcript-prose"). Structure is preserved; the type scale is
+ * flattened to the transcript's data-panel rhythm: body caption (12px), mono
+ * micro (11px),
+ * headings demoted to body size. Selectors double up with .rich-text-editor
+ * (the RichContent root) so they outrank the shared base styles regardless of
+ * CSS load order.
+ */
+
+.rich-text-editor.transcript-prose {
+  font-size: var(--text-caption);
+  line-height: 1.7;
+}
+
+.rich-text-editor.transcript-prose > :first-child {
+  margin-top: 0;
+}
+
+.rich-text-editor.transcript-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.rich-text-editor.transcript-prose p {
+  margin: 0.25rem 0;
+}
+
+.rich-text-editor.transcript-prose ul,
+.rich-text-editor.transcript-prose ol {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.rich-text-editor.transcript-prose ul.contains-task-list {
+  padding-inline: 0;
+  --checkbox-size: 0.8125rem;
+}
+
+.rich-text-editor.transcript-prose li.task-list-item .contains-task-list {
+  padding-inline-start: 1.3125rem;
+}
+
+.rich-text-editor.transcript-prose li {
+  margin: 0.1rem 0;
+}
+
+/* A transcript is not an article: every heading demotes to emphasized body. */
+.rich-text-editor.transcript-prose h1,
+.rich-text-editor.transcript-prose h2,
+.rich-text-editor.transcript-prose h3,
+.rich-text-editor.transcript-prose h4,
+.rich-text-editor.transcript-prose h5,
+.rich-text-editor.transcript-prose h6 {
+  font-size: var(--text-caption);
+  font-weight: 500;
+  margin: 0.5rem 0 0.15rem;
+}
+
+.rich-text-editor.transcript-prose code {
+  font-size: var(--text-micro);
+}
+
+.rich-text-editor.transcript-prose pre,
+.rich-text-editor.transcript-prose .code-block-wrapper {
+  font-size: var(--text-micro);
+  margin: 0.35rem 0;
+}
+
+.rich-text-editor.transcript-prose blockquote {
+  margin: 0.35rem 0;
+  font-size: var(--text-caption);
+}
+
+/*
+ * Transcript waterfall grid: shared geometry across the column header, the
+ * background axis gridlines, and every step / group / child row so bars align
+ * to the ticks without drift.
+ */
+.transcript-wf {
+  --twf-pad: 16px;
+  --twf-gap: 12px;
+  --twf-name: 320px;
+  --twf-offset: 6ch;
+  --twf-dur: 56px;
+  container-type: inline-size;
+}
+
+.transcript-wf-grid {
+  display: grid;
+  grid-template-columns:
+    var(--twf-name)
+    minmax(0, 1fr)
+    max(2.75rem, var(--twf-offset))
+    var(--twf-dur);
+  column-gap: var(--twf-gap);
+  padding-inline: var(--twf-pad);
+}
+
+.transcript-wf-grid[data-no-track] {
+  grid-template-columns:
+    minmax(0, 1fr)
+    max(2.75rem, var(--twf-offset))
+    var(--twf-dur);
+}
+
+@container (max-width: 780px) {
+  .transcript-wf {
+    --twf-name: 228px;
+  }
+}
+
+@container (max-width: 560px) {
+  .transcript-wf {
+    --twf-pad: 12px;
+    --twf-gap: 8px;
+  }
+
+  .transcript-wf-grid {
+    grid-template-columns:
+      minmax(0, 1fr)
+      max(2.75rem, var(--twf-offset))
+      var(--twf-dur);
+  }
+
+  .transcript-wf-track-col {
+    display: none;
+  }
+}

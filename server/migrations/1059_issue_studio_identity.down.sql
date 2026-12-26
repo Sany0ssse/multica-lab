@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS issue_studio_id_idx;

@@ -1,0 +1,27 @@
+# Modified by Multica community fork contributors.
+# Development tags and optional build metadata for the same checkout.
+
+services:
+  backend:
+    image: multica-lab-backend:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-unknown}
+        DATE: ${DATE:-unknown}
+
+  frontend:
+    image: multica-lab-web:dev
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        NEXT_PUBLIC_APP_VERSION: dev
+
+  collab:
+    image: multica-lab-collab:dev
+    build:
+      context: .
+      dockerfile: Dockerfile.collab
